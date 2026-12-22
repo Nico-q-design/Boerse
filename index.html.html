@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nicos Börsenseite</title>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#14232e;--mute:#5d707d;--line:#d5dee4;--up:#087a55;--down:#b3303b;--acc:#1557b0;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a22;--card:#172630;--ink:#e5eef4;--mute:#93a7b5;--line:#2a3d4a;--up:#3fc995;--down:#ff7b84;--acc:#72adff;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1{font-size:1.5rem;margin:8px 0}
+input,button{font:inherit;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+input{flex:1;min-width:0}
+.row{display:flex;gap:8px}
+#list button{display:flex;width:100%;justify-content:space-between;gap:12px;margin-top:8px;text-align:left}
+#list button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 4px 0 var(--acc)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+small{color:var(--mute);display:block}
+.up{color:var(--up)}.down{color:var(--down)}
+svg{width:100%;height:220px;background:var(--card);border:1px solid var(--line);border-radius:6px}
+#ranges button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+<h1>Meine Kurse</h1>
+<div class="row">
+<input id="key" type="password" placeholder="Finnhub API-Key einfügen" aria-label="API-Key">
+<button id="go">Verbinden</button>
+</div>
+<div class="row" style="margin-top:8px"><input id="key2" type="password" placeholder="Twelve-Data API-Key einfügen" aria-label="Twelve-Data API-Key"></div>
+<p id="status" role="status">Noch nicht verbunden.</p>
+<div id="list"></div>
+<h2 id="title" style="font-size:1.1rem"></h2>
+<div class="row" id="ranges" style="margin-bottom:8px"></div>
+<svg id="chart" viewBox="0 0 600 220" preserveAspectRatio="none" role="img" aria-label="Kursverlauf"></svg>
+<small id="range"></small>
+</main>
+<script>
+const stocks=[
+ {s:"ANT",n:"Anthropic",c:"USD"},
+ {s:"NVDA",n:"NVIDIA",c:"USD"},
+ {s:"MRVL",n:"Marvell Technology",c:"USD"},
+ {s:"IREN",n:"IREN",c:"USD"},
+ {s:"STERV.HE",n:"Stora Enso",c:"EUR"}
+];
+stocks.forEach(x=>x.hist=[]);
+let mode="Live",hkey="",key="",rate=null,rateDate="",sel=stocks[0],ws;
+const $=id=>document.getElementById(id);
+const fmt=(v,c)=>v.toLocaleString("de-DE",{style:"currency",currency:c});
+
+function add(x,p,t){
+ x.p=p;
+ const last=x.hist[x.hist.length-1];
+ if(last&&t-last.t<1000) last.p=p; else x.hist.push({t,p});
+ if(x.hist.length>900) x.hist.shift();
+}
+const modes={"Live":0,"1 Woche":5,"1 Monat":22,"1 Jahr":252};
+async function history(x){
+ if(x.days||x.loading) return;
+ if(!hkey){x.herr="Für den Verlauf den Twelve-Data-Key einfügen und auf Verbinden tippen.";return}
+ x.loading=true;x.herr="Verlauf lädt …";draw();
+ try{
+  const sym=x.s==="STERV.HE"?"STERV&exchange=HEL":x.s;
+  const j=await(await fetch("https://api.twelvedata.com/time_series?symbol="+sym+"&interval=1day&outputsize=252&apikey="+encodeURIComponent(hkey))).json();
+  if(j.status!=="ok") throw j.message||"Unbekannter Fehler";
+  x.days=j.values.reverse().map(v=>({t:Date.parse(v.datetime),p:Number(v.close)}));
+  x.herr="";
+ }catch(e){x.herr="Verlauf nicht verfügbar: "+(typeof e==="string"?e:"keine Verbindung")}
+ x.loading=false;draw();
+}
+function ranges(){
+ const box=$("ranges");
+ if(!box.children.length) Object.keys(modes).forEach(m=>{
+  const b=document.createElement("button");b.textContent=m;
+  b.onclick=()=>{mode=m;if(m!=="Live"){sel.herr="";history(sel)}draw()};
+  box.append(b);
+ });
+ [...box.children].forEach(b=>b.setAttribute("aria-pressed",b.textContent===mode));
+}
+function draw(){
+ $("list").replaceChildren(...stocks.map(x=>{
+  const b=document.createElement("button");
+  b.setAttribute("aria-pressed",x===sel);
+  let right="<small>"+(x.err||"lädt …")+"</small>";
+  if(x.p){
+   const eur=x.c==="EUR"?x.p:rate&&x.p/rate;
+   const usd=x.c==="USD"?x.p:rate&&x.p*rate;
+   const d=x.pc?(x.p/x.pc-1)*100:0;
+   right="<span class='num'>"+(eur?fmt(eur,"EUR"):"– €")+" | "+(usd?fmt(usd,"USD"):"– $")+
+    "<small class='"+(d>=0?"up":"down")+"'>"+(d>=0?"+":"")+d.toFixed(2).replace(".",",")+" % zum Vortag</small></span>";
+  }
+  b.innerHTML="<span>"+x.n+"<small>"+x.s+"</small></span>"+right;
+  b.onclick=()=>{sel=x;if(mode!=="Live")history(x);draw()};
+  return b;
+ }));
+ ranges();
+ $("title").textContent=sel.n+(mode==="Live"?" seit dem Öffnen":", "+mode)+" ("+(sel.c==="EUR"?"Euro":"Dollar")+")";
+ const h=mode==="Live"?sel.hist:(sel.days||[]).slice(-modes[mode]);
+ if(h.length<2){$("chart").innerHTML="";$("range").textContent=mode==="Live"?"Das Diagramm erscheint, sobald neue Kurse eintreffen (nur während des Handels).":sel.herr||"Verlauf lädt …";return}
+ const ps=h.map(a=>a.p),lo=Math.min(...ps),hi=Math.max(...ps),t0=h[0].t,span=h[h.length-1].t-t0||1;
+ const pts=h.map(a=>((a.t-t0)/span*590+5)+","+(210-(hi>lo?(a.p-lo)/(hi-lo):.5)*200)).join(" ");
+ $("chart").innerHTML="<polyline fill='none' stroke='var(--acc)' stroke-width='2' vector-effect='non-scaling-stroke' points='"+pts+"'/>";
+ $("range").textContent="Tief "+fmt(lo,sel.c)+" · Hoch "+fmt(hi,sel.c)+(rateDate?" · EUR/USD "+rate+" (Stand "+rateDate+")":"");
+}
+async function loadRate(){
+ try{
+  const j=await(await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD")).json();
+  rate=j.rates.USD;rateDate=j.date;
+ }catch(e){rateDate=""}
+}
+async function quote(x){
+ try{
+  const r=await fetch("https://finnhub.io/api/v1/quote?symbol="+x.s+"&token="+encodeURIComponent(key));
+  if(r.status===401) throw "Key ungültig";
+  if(r.status===403) throw "nicht im Gratis-Tarif";
+  if(!r.ok) throw "Fehler "+r.status;
+  const j=await r.json();
+  if(!j.c) throw "keine Daten";
+  x.pc=j.pc;x.err="";add(x,j.c,Date.now());
+ }catch(e){x.err=typeof e==="string"?e:"keine Verbindung"}
+}
+function live(){
+ if(ws){ws.onclose=null;ws.close()}
+ ws=new WebSocket("wss://ws.finnhub.io?token="+encodeURIComponent(key));
+ ws.onopen=()=>{stocks.filter(x=>x.c==="USD").forEach(x=>ws.send(JSON.stringify({type:"subscribe",symbol:x.s})));$("status").textContent="Verbunden. Live-Kurse laufen während des Handels."};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type!=="trade")return;m.data.forEach(d=>{const x=stocks.find(a=>a.s===d.s);if(x)add(x,d.p,d.t)})};
+ ws.onclose=()=>{$("status").textContent="Verbindung getrennt, neuer Versuch …";setTimeout(live,5000)};
+}
+async function start(){
+ key=$("key").value.trim();
+ hkey=$("key2").value.trim();
+ try{localStorage.setItem("tdKey",hkey)}catch(e){}
+ stocks.forEach(x=>{x.days=null;x.herr=""});
+ if(!key){$("status").textContent="Bitte zuerst den API-Key einfügen.";return}
+ try{localStorage.setItem("fhKey",key)}catch(e){}
+ $("status").textContent="Verbinde …";
+ await Promise.all([loadRate(),...stocks.map(quote)]);
+ live();draw();
+ if(mode!=="Live")history(sel);
+}
+$("go").onclick=start;
+setInterval(()=>{if(key)draw()},1000);
+try{$("key").value=localStorage.getItem("fhKey")||"";$("key2").value=localStorage.getItem("tdKey")||""}catch(e){}
+draw();
+</script>
+</body>
+</html>
