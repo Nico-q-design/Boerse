@@ -26,7 +26,7 @@ section{border-radius:2px;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px)
 #list button{border-radius:2px;border-left:3px solid #4cc9f055}
 #list button[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 18px #4cc9f070;color:var(--ink)}
 button[aria-pressed=true]{box-shadow:0 0 12px #4cc9f080}
-#orbit{height:300px;touch-action:manipulation}
+#orbit{height:320px}#cloud{height:320px}input[type=range]{padding:0;accent-color:#4cc9f0}
 </style>
 </head>
 <body>
@@ -37,18 +37,18 @@ button[aria-pressed=true]{box-shadow:0 0 12px #4cc9f080}
 <input id="key2" type="password" placeholder="Twelve-Data API-Key" aria-label="Twelve-Data API-Key">
 <button id="go">Verbinden</button></details>
 <small id="status" role="status">Noch nicht verbunden.</small>
-<section><h2>Markt-Radar</h2><canvas id="orbit" aria-label="Markt-Radar"></canvas><small>Je größer und weiter außen, desto stärker die Bewegung heute. Grün steigt, rot fällt. Zum Auswählen antippen.</small></section>
+<section><h2>Markt-Radar</h2><canvas id="orbit" aria-label="Markt-Radar"></canvas><small>Seitlich wischen zum Drehen. Neigung:</small><input id="tilt1" type="range" min="15" max="90" value="55" aria-label="Neigung Radar"><div id="info"></div><small>Schweif: Verlauf seit dem Öffnen. Pulsierender Ring: ab 5 % Tagesbewegung. Je größer und weiter außen, desto stärker die Bewegung heute. Grün steigt, rot fällt. Zum Auswählen antippen.</small></section>
 <div id="list"></div>
 <section><h2 id="title"></h2><div id="ranges"></div><div id="read">Mit dem Finger über das Diagramm fahren.</div><canvas id="chart"></canvas></section>
 <section><h2>Indikatoren</h2><div id="tiles"></div></section>
-<section><h2>Wahrscheinlichkeitswolke: nächste 21 Handelstage</h2><div id="cread">Antippen zeigt die Spanne je Tag.</div><canvas id="cloud"></canvas><div id="odds"></div>
+<section><h2>Wahrscheinlichkeitswolke: nächste 21 Handelstage</h2><input id="target" type="number" inputmode="decimal" step="any" placeholder="Dein Kursziel (Heimatwährung)" aria-label="Kursziel"><div id="goal"></div><canvas id="cloud"></canvas><small>Höhe = wie wahrscheinlich ein Kurs ist. Seitlich wischen zum Drehen. Neigung und Tag:</small><input id="tilt2" type="range" min="15" max="90" value="35" aria-label="Neigung Wolke"><input id="day" type="range" min="1" max="21" value="21" aria-label="Handelstag"><div id="cread"></div><div id="odds"></div>
 <small>Simulation aus den bisherigen Tagesschwankungen, ohne Trend. Nachrichten und Überraschungen kennt sie nicht. Keine Vorhersage.</small></section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const stocks=[["ANT","Anthropic","USD"],["NVDA","NVIDIA","USD"],["MRVL","Marvell Technology","USD"],["IREN","IREN","USD"],["STERV.HE","Stora Enso","EUR"]].map(a=>({s:a[0],n:a[1],c:a[2],hist:[]}));
 const modes={"Live":0,"1W":5,"1M":22,"1J":252};
-let sel=stocks[1],mode="1M",key="",hkey="",rate=null,ws,view=null,cursor=null,cday=null,paths=null,sig=0;
+let sel=stocks[1],mode="1M",key="",hkey="",rate=null,ws,view=null,cursor=null,paths=null,sig=0;
 const fmt=(v,c=sel.c)=>v.toLocaleString("de-DE",{style:"currency",currency:c});
 const pct=v=>(v>=0?"+":"")+v.toFixed(2).replace(".",",")+" %";
 const date=t=>mode==="Live"?new Date(t).toLocaleTimeString("de-DE"):new Date(t).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"2-digit"});
@@ -69,7 +69,7 @@ async function quote(x){
   const r=await fetch("https://finnhub.io/api/v1/quote?symbol="+x.s+"&token="+encodeURIComponent(key));
   if(!r.ok)throw r.status===403?"nicht im Gratis-Tarif":r.status===401?"Key ungültig":"Fehler "+r.status;
   const j=await r.json();if(!j.c)throw "keine Daten";
-  x.pc=j.pc;x.err="";add(x,j.c,Date.now());
+  x.pc=j.pc;x.q=j;x.err="";add(x,j.c,Date.now());
  }catch(e){x.err=typeof e==="string"?e:"keine Verbindung"}
 }
 function live(){
@@ -89,7 +89,7 @@ function list(){
    right="<span class='r'>"+(eur?fmt(eur,"EUR"):"– €")+" | "+(usd?fmt(usd,"USD"):"– $")+(d===null?"<small>letzter Schlusskurs</small>":"<small class='"+(d>=0?"up":"down")+"'>"+pct(d)+"</small>")+"</span>";
   }
   b.innerHTML="<span>"+x.n+"<small>"+x.s+"</small></span>"+right;
-  b.onclick=()=>{sel=x;cursor=cday=null;history(x);full()};
+  b.onclick=()=>{sel=x;cursor=null;$("target").value="";history(x);full()};
   return b;
  }));
 }
@@ -139,53 +139,85 @@ function simulate(){
  const share=f=>Math.round(paths.filter(p=>f(Math.exp(p[21]))).length/30)+" %";
  $("odds").innerHTML="<span class='up'>Über +5 %: "+share(e=>e>1.05)+"</span> · <span class='down'>Unter −5 %: "+share(e=>e<.95)+"</span> · dazwischen: "+share(e=>e>=.95&&e<=1.05);
 }
+const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+let yaw1=0,yaw2=-.6,dots=[];
+function proj(x,y,z,yaw,tilt,cx,cy){const c=Math.cos(yaw),n=Math.sin(yaw),X=x*c-z*n,Z=x*n+z*c,a=tilt*Math.PI/180;return[cx+X,cy+Z*Math.sin(a)-y*Math.cos(a)]}
+function goal(){
+ const t=parseFloat($("target").value);
+ if(!paths||!(t>0)){$("goal").textContent=paths?"Kursziel eingeben, um die Chance zu sehen.":"";return}
+ const last=sel.days[sel.days.length-1].p,v=Math.log(t/last),up=v>=0;
+ const end=paths.filter(p=>up?p[21]>=v:p[21]<=v).length/30,touch=paths.filter(p=>p.some(y=>up?y>=v:y<=v)).length/30;
+ $("goal").textContent=fmt(t)+" ("+pct((t/last-1)*100)+"): irgendwann erreicht ca. "+Math.round(touch)+" %, am Ende "+(up?"darüber":"darunter")+" ca. "+Math.round(end)+" %";
+}
 function cloud(t){
  const{g,w,h}=ctx("cloud");
  if(paths){
-  const max=sig*Math.sqrt(21)*2.6,X=d=>d/21*(w-8)+4,Y=v=>h/2-v/max*(h/2-6);
+  const tilt=+$("tilt2").value,day=+$("day").value,max=sig*Math.sqrt(21)*2.6,S=Math.min(w,h*1.3)*.34;
+  const height=(d,v)=>Math.exp(-v*v/(2*sig*sig*d))/Math.sqrt(1+d/3)*S*1.3;
+  const P=(d,v,up)=>proj((v/max)*S*1.25,up,(d/21-.5)*S*1.7,yaw2,tilt,w/2,h*.62);
   g.globalCompositeOperation="lighter";
-  const phase=matchMedia("(prefers-reduced-motion: reduce)").matches?0:(t||0)/1400;
-  for(let i=0;i<900;i++){
-   const p=paths[i],d=(phase+i*.618)%1*21,a=Math.floor(d),v=p[a]+(p[Math.min(21,a+1)]-p[a])*(d-a);
-   if(i<120)line(g,p.map((y,k)=>[X(k),Y(y)]),p[21]>0?"#3ddc9712":"#ff6b7d12",1);
-   g.fillStyle=v>0?"#3ddc97":"#ff6b7d";g.fillRect(X(d),Y(v),2,2);
+  for(let d=1;d<=21;d++){
+   for(const side of[-1,1]){
+    const pts=Array.from({length:21},(_,i)=>{const v=side*max*i/20;return P(d,v,height(d,v))});
+    line(g,pts,(side>0?"rgba(61,220,151,":"rgba(255,107,125,")+(d===day?1:.28)+")",d===day?2.5:1);
+   }
+  }
+  const phase=calm?0:(t||0)/2200;
+  for(let i=0;i<500;i++){
+   const q=paths[i],d=1+(phase+i*.618)%1*20,a=Math.floor(d),v=Math.max(-max,Math.min(max,q[a]+(q[Math.min(21,a+1)]-q[a])*(d-a)));
+   g.fillStyle=v>0?"#3ddc97":"#ff6b7d";const p=P(d,v,height(d,v));g.fillRect(p[0],p[1],2,2);
   }
   g.globalCompositeOperation="source-over";
-  const last=sel.days[sel.days.length-1].p,band=(d,z)=>z*sig*Math.sqrt(d);
-  [1.645,-1.645,0].forEach(z=>line(g,Array.from({length:22},(_,d)=>[X(d),Y(band(d,z))]),"#eaf2fbaa",1));
-  if(cday!=null){line(g,[[X(cday),0],[X(cday),h]],"#4cc9f0",1);$("cread").textContent="Tag "+cday+": in 90 % der Fälle zwischen "+fmt(last*Math.exp(band(cday,-1.645)))+" und "+fmt(last*Math.exp(band(cday,1.645)))}
- }
+  const last=sel.days[sel.days.length-1].p,goalv=Math.log(parseFloat($("target").value)/last);
+  if(Math.abs(goalv)<=max)line(g,[P(0,goalv,0),P(21,goalv,0)],"#f4a93c",2);
+  line(g,[P(0,0,0),P(21,0,0)],"#eaf2fb66",1);
+  const band=1.645*sig*Math.sqrt(day);
+  $("cread").textContent="Tag "+day+": in ca. 90 % der Fälle zwischen "+fmt(last*Math.exp(-band))+" und "+fmt(last*Math.exp(band));
+ }else $("cread").textContent="";
  requestAnimationFrame(cloud);
 }
-let dots=[];
+const change=(x,p)=>x.pc?(p/x.pc-1)*100:0;
 function orbit(t){
- const{g,w,h}=ctx("orbit"),cx=w/2,cy=h/2,R=Math.min(w,h)/2-26;
- const time=matchMedia("(prefers-reduced-motion: reduce)").matches?0:(t||0)/1000;
- g.strokeStyle="#4cc9f033";g.lineWidth=1;
- [.34,.56,.78,1].forEach(f=>{g.beginPath();g.arc(cx,cy,R*f,0,7);g.stroke()});
- for(let i=0;i<24;i++){const a=time*.8-i*.035;line(g,[[cx,cy],[cx+Math.cos(a)*R,cy+Math.sin(a)*R]],"rgba(76,201,240,"+(.22-i*.009)+")",2)}
+ const{g,w,h}=ctx("orbit"),cx=w/2,cy=h/2,R=Math.min(w,h*1.2)/2-30,tilt=+$("tilt1").value,time=calm?0:(t||0)/1000;
+ const P=(a,q,up=0)=>proj(Math.cos(a)*q,up,Math.sin(a)*q,yaw1,tilt,cx,cy);
+ const ring=q=>Array.from({length:49},(_,i)=>P(i/48*6.283,q));
+ [.34,.56,.78,1].forEach(f=>line(g,ring(R*f),"#4cc9f033",1));
+ for(let i=0;i<24;i++){const a=time*.8-i*.035;line(g,[P(0,0),P(a,R)],"rgba(76,201,240,"+(.22-i*.009)+")",2)}
+ const radius=d=>R*(.34+.66*Math.min(Math.abs(d),8)/8);
  dots=stocks.map((x,i)=>{
-  const d=x.pc&&x.p?(x.p/x.pc-1)*100:null,m=Math.min(Math.abs(d||0),8)/8;
-  const a=i/stocks.length*6.283+time*.12,q=R*(.34+.66*m),X=cx+Math.cos(a)*q,Y=cy+Math.sin(a)*q;
-  const col=d===null?"#8496ad":d>=0?"#3ddc97":"#ff6b7d";
-  line(g,[[cx,cy],[X,Y]],col+"55",1);
-  g.shadowColor=col;g.shadowBlur=x===sel?28:14;g.fillStyle=col;g.beginPath();g.arc(X,Y,5+m*10+Math.sin(time*3+i),0,7);g.fill();g.shadowBlur=0;
-  if(x===sel){g.strokeStyle="#eaf2fb";g.beginPath();g.arc(X,Y,11+m*10,0,7);g.stroke()}
-  g.fillStyle="#eaf2fb";g.textAlign="center";g.fillText(x.s.split(".")[0]+(d===null?"":" "+pct(d)),Math.max(34,Math.min(w-34,X)),Y+26+m*6>h?Y-20:Y+26+m*6);
+  const has=x.pc&&x.p,d=has?change(x,x.p):0,m=Math.min(Math.abs(d),8)/8,a=i/stocks.length*6.283+time*.12;
+  const col=!has?"#8496ad":d>=0?"#3ddc97":"#ff6b7d",lift=10+m*40,[X,Y]=P(a,radius(d),lift);
+  line(g,[P(a,radius(d)),[X,Y]],col+"66",1);
+  const tail=x.hist.slice(-40);
+  if(has&&tail.length>1){let prev=null;tail.forEach((p,k)=>{const f=k/(tail.length-1),q=P(a-(1-f)*1.1,radius(change(x,p.p)),lift);if(prev){g.globalAlpha=f;line(g,[prev,q],col,1+f*4)}prev=q});g.globalAlpha=1}
+  g.shadowColor=col;g.shadowBlur=x===sel?28:14;g.fillStyle=col;g.beginPath();g.arc(X,Y,5+m*10,0,7);g.fill();g.shadowBlur=0;
+  if(x===sel){g.strokeStyle="#eaf2fb";g.lineWidth=1;g.beginPath();g.arc(X,Y,11+m*10,0,7);g.stroke()}
+  if(has&&Math.abs(d)>=5){const k=calm?.5:time%1;g.globalAlpha=1-k;g.strokeStyle=col;g.lineWidth=2;g.beginPath();g.arc(X,Y,10+m*10+k*28,0,7);g.stroke();g.globalAlpha=1}
+  g.fillStyle="#eaf2fb";g.textAlign="center";g.fillText(x.s.split(".")[0]+(has?" "+pct(d):""),Math.max(34,Math.min(w-34,X)),Y-12-m*10);
   return{x,X,Y};
  });
  g.textAlign="left";
- g.shadowColor="#4cc9f0";g.shadowBlur=30;g.fillStyle="#bdefff";g.beginPath();g.arc(cx,cy,7+Math.sin(time*2)*2,0,7);g.fill();g.shadowBlur=0;
+ const c=P(0,0);g.shadowColor="#4cc9f0";g.shadowBlur=30;g.fillStyle="#bdefff";g.beginPath();g.arc(c[0],c[1],7,0,7);g.fill();g.shadowBlur=0;
+ const q=sel.q;
+ $("info").textContent=q&&sel.p?sel.n+": "+fmt(sel.p)+" · "+pct(change(sel,sel.p))+" · Eröffnung "+fmt(q.o)+" · Hoch "+fmt(Math.max(q.h,sel.p))+" · Tief "+fmt(Math.min(q.l,sel.p)):sel.n+": noch keine Live-Daten";
  requestAnimationFrame(orbit);
 }
-$("orbit").onclick=e=>{const n=dots.map(d=>[Math.hypot(d.X-e.offsetX,d.Y-e.offsetY),d.x]).sort((a,b)=>a[0]-b[0])[0];if(n&&n[0]<44){sel=n[1];cursor=cday=null;history(sel);full()}};
+function drag(id,turn,tap){
+ let x0=null,lx=0;const c=$(id);
+ c.onpointerdown=e=>{x0=lx=e.clientX};
+ c.onpointermove=e=>{if(x0!==null){turn((e.clientX-lx)*.012);lx=e.clientX}};
+ c.onpointerup=e=>{if(x0!==null&&Math.abs(e.clientX-x0)<6&&tap)tap(e);x0=null};
+ c.onpointercancel=c.onpointerleave=()=>{x0=null};
+}
+drag("orbit",d=>yaw1+=d,e=>{const n=dots.map(o=>[Math.hypot(o.X-e.offsetX,o.Y-e.offsetY),o.x]).sort((a,b)=>a[0]-b[0])[0];if(n&&n[0]<44){sel=n[1];cursor=null;$("target").value="";history(sel);full()}});
+drag("cloud",d=>yaw2+=d);
+$("target").oninput=goal;
 function ranges(){
  $("ranges").replaceChildren(...Object.keys(modes).map(m=>{const b=document.createElement("button");b.textContent=m;b.setAttribute("aria-pressed",m===mode);b.onclick=()=>{mode=m;cursor=null;ranges();chart()};return b}));
 }
-function full(){$("read").textContent="Mit dem Finger über das Diagramm fahren.";$("cread").textContent="Antippen zeigt die Spanne je Tag.";list();chart();tiles();simulate()}
+function full(){$("read").textContent="Mit dem Finger über das Diagramm fahren.";list();chart();tiles();simulate();goal()}
 const point=e=>{if(view){cursor=e.offsetX;chart()}};
 $("chart").onpointerdown=point;$("chart").onpointermove=point;
-$("cloud").onpointerdown=$("cloud").onpointermove=e=>{cday=Math.max(1,Math.min(21,Math.round(e.offsetX/$("cloud").clientWidth*21)))};
 $("go").onclick=async()=>{
  key=$("key").value.trim();hkey=$("key2").value.trim();
  if(!key){$("status").textContent="Bitte den Finnhub-Key einfügen.";return}
