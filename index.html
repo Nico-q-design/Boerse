@@ -27,6 +27,7 @@ section{border-radius:2px;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px)
 #list button[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 18px #4cc9f070;color:var(--ink)}
 button[aria-pressed=true]{box-shadow:0 0 12px #4cc9f080}
 #orbit{height:320px}#cloud{height:320px}input[type=range]{padding:0;accent-color:#4cc9f0}
+#tiles div{min-width:0}input[type=range]{display:block;width:100%;margin:8px 0;box-sizing:border-box}main{overflow-x:hidden}#goal{text-align:center;color:#d3b4ff}
 </style>
 </head>
 <body>
@@ -142,19 +143,46 @@ function simulate(){
 const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
 let yaw1=0,yaw2=-.6,dots=[];
 function proj(x,y,z,yaw,tilt,cx,cy){const c=Math.cos(yaw),n=Math.sin(yaw),X=x*c-z*n,Z=x*n+z*c,a=tilt*Math.PI/180;return[cx+X,cy+Z*Math.sin(a)-y*Math.cos(a)]}
+let burst=null;
 function goal(){
- const t=parseFloat($("target").value);
- if(!paths||!(t>0)){$("goal").textContent=paths?"Kursziel eingeben, um die Chance zu sehen.":"";return}
- const last=sel.days[sel.days.length-1].p,v=Math.log(t/last),up=v>=0;
- const end=paths.filter(p=>up?p[21]>=v:p[21]<=v).length/30,touch=paths.filter(p=>p.some(y=>up?y>=v:y<=v)).length/30;
- $("goal").textContent=fmt(t)+" ("+pct((t/last-1)*100)+"): irgendwann erreicht ca. "+Math.round(touch)+" %, am Ende "+(up?"darüber":"darunter")+" ca. "+Math.round(end)+" %";
+ const t=parseFloat($("target").value),w=$("cloud").clientWidth,h=$("cloud").clientHeight;
+ burst=null;
+ if(!paths||!(t>0)){$("goal").textContent="";return}
+ const v=Math.log(t/sel.days[sel.days.length-1].p),up=v>=0,hit=y=>up?y>=v:y<=v;
+ const first=paths.map(p=>p.findIndex((y,i)=>i>0&&hit(y)));
+ const days=Array.from({length:21},(_,i)=>({d:i+1,p:first.filter(f=>f>0&&f<=i+1).length/30,end:paths.filter(p=>hit(p[i+1])).length/30}));
+ const dots=days.flatMap(day=>Array.from({length:1+Math.round(day.p/5)},(_,k)=>({day,main:k===0,dx:k?(Math.random()-.5)*12:0,dy:k?(Math.random()-.5)*12:0,x0:Math.random()*w,y0:Math.random()*h,ph:Math.random()*6.3})));
+ burst={start:null,v,t,up,dots,pick:null};
+ $("goal").textContent="Tippe auf einen lila Punkt.";
+}
+function sparks(g,t,P,height,max){
+ if(!burst)return;
+ if(burst.start===null)burst.start=t||0;
+ const time=calm?9:((t||0)-burst.start)/1000,k=Math.max(0,Math.min(1,(time-.8)/1.3)),e=k*k*(3-2*k);
+ const v=Math.max(-max,Math.min(max,burst.v));
+ g.fillStyle="#c084fc";g.shadowColor="#a855f7";g.shadowBlur=8;
+ for(const o of burst.dots){
+  const[X,Y]=P(o.day.d,v,height(o.day.d,v));
+  o.x=o.x0+(X+o.dx-o.x0)*e;o.y=o.y0+(Y+o.dy-o.y0)*e;
+  g.globalAlpha=calm?1:(.3+.7*Math.min(1,o.day.p/50+(k<1?1:0)))*(.75+.25*Math.sin(time*(k<1?14:3)+o.ph));
+  g.beginPath();g.arc(o.x,o.y,o.main?2.5+o.day.p/30:1.5,0,7);g.fill();
+  if(o.main&&o.day===burst.pick){g.globalAlpha=1;g.strokeStyle="#fff";g.lineWidth=1.5;g.beginPath();g.arc(o.x,o.y,9,0,7);g.stroke()}
+ }
+ g.globalAlpha=1;g.shadowBlur=0;
+}
+function pick(e){
+ if(!burst)return;
+ const n=burst.dots.map(o=>[Math.hypot(o.x-e.offsetX,o.y-e.offsetY),o.day]).sort((a,b)=>a[0]-b[0])[0];
+ if(!n||n[0]>28)return;
+ const day=burst.pick=n[1];$("day").value=day.d;
+ $("goal").textContent="Tag "+day.d+": "+fmt(burst.t)+" bis dahin erreicht ca. "+Math.round(day.p)+" %, an diesem Tag "+(burst.up?"darüber":"darunter")+" ca. "+Math.round(day.end)+" %";
 }
 function cloud(t){
  const{g,w,h}=ctx("cloud");
  if(paths){
   const tilt=+$("tilt2").value,day=+$("day").value,max=sig*Math.sqrt(21)*2.6,S=Math.min(w,h*1.3)*.34;
   const height=(d,v)=>Math.exp(-v*v/(2*sig*sig*d))/Math.sqrt(1+d/3)*S*1.3;
-  const P=(d,v,up)=>proj((v/max)*S*1.25,up,(d/21-.5)*S*1.7,yaw2,tilt,w/2,h*.62);
+  const P=(d,v,up)=>proj((v/max)*S*1.25,up,(d/21-.5)*S*1.7,yaw2,tilt,w/2,h*.68);
   g.globalCompositeOperation="lighter";
   for(let d=1;d<=21;d++){
    for(const side of[-1,1]){
@@ -168,10 +196,10 @@ function cloud(t){
    g.fillStyle=v>0?"#3ddc97":"#ff6b7d";const p=P(d,v,height(d,v));g.fillRect(p[0],p[1],2,2);
   }
   g.globalCompositeOperation="source-over";
-  const last=sel.days[sel.days.length-1].p,goalv=Math.log(parseFloat($("target").value)/last);
-  if(Math.abs(goalv)<=max)line(g,[P(0,goalv,0),P(21,goalv,0)],"#f4a93c",2);
+  const last=sel.days[sel.days.length-1].p;
   line(g,[P(0,0,0),P(21,0,0)],"#eaf2fb66",1);
   const band=1.645*sig*Math.sqrt(day);
+  sparks(g,t,P,height,max);
   $("cread").textContent="Tag "+day+": in ca. 90 % der Fälle zwischen "+fmt(last*Math.exp(-band))+" und "+fmt(last*Math.exp(band));
  }else $("cread").textContent="";
  requestAnimationFrame(cloud);
@@ -210,8 +238,8 @@ function drag(id,turn,tap){
  c.onpointercancel=c.onpointerleave=()=>{x0=null};
 }
 drag("orbit",d=>yaw1+=d,e=>{const n=dots.map(o=>[Math.hypot(o.X-e.offsetX,o.Y-e.offsetY),o.x]).sort((a,b)=>a[0]-b[0])[0];if(n&&n[0]<44){sel=n[1];cursor=null;$("target").value="";history(sel);full()}});
-drag("cloud",d=>yaw2+=d);
-$("target").oninput=goal;
+drag("cloud",d=>yaw2+=d,pick);
+let wait;$("target").oninput=()=>{clearTimeout(wait);burst=null;$("goal").textContent="";wait=setTimeout(goal,700)};
 function ranges(){
  $("ranges").replaceChildren(...Object.keys(modes).map(m=>{const b=document.createElement("button");b.textContent=m;b.setAttribute("aria-pressed",m===mode);b.onclick=()=>{mode=m;cursor=null;ranges();chart()};return b}));
 }
