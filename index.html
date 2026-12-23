@@ -5,166 +5,170 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nicos Börsenseite</title>
 <style>
-:root{--bg:#f3f6f8;--card:#fff;--ink:#14232e;--mute:#5d707d;--line:#d5dee4;--up:#087a55;--down:#b3303b;--acc:#1557b0;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1a22;--card:#172630;--ink:#e5eef4;--mute:#93a7b5;--line:#2a3d4a;--up:#3fc995;--down:#ff7b84;--acc:#72adff;color-scheme:dark}}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-main{max-width:720px;margin:auto;padding:16px}
-h1{font-size:1.5rem;margin:8px 0}
-input,button{font:inherit;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
-input{flex:1;min-width:0}
-.row{display:flex;gap:8px}
-#list button{display:flex;width:100%;justify-content:space-between;gap:12px;margin-top:8px;text-align:left}
-#list button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 4px 0 var(--acc)}
-.num{text-align:right;font-variant-numeric:tabular-nums}
-small{color:var(--mute);display:block}
-.up{color:var(--up)}.down{color:var(--down)}
-svg{width:100%;height:220px;background:var(--card);border:1px solid var(--line);border-radius:6px}
-#ranges button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+:root{--bg:#070b12;--card:#0f1622;--ink:#eaf2fb;--mute:#8496ad;--line:#1f2b3d;--acc:#4cc9f0;--up:#3ddc97;--down:#ff6b7d;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:760px;margin:auto;padding:14px}
+h1{font-size:1.2rem;margin:4px 0 12px}h2{font-size:.95rem;margin:0 0 8px}
+input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px}
+input{width:100%;box-sizing:border-box;margin-bottom:6px}
+button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px}
+#list button{display:flex;justify-content:space-between;width:100%;margin-top:6px;text-align:left}
+small{display:block;color:var(--mute)}.r{text-align:right}.up{color:var(--up)}.down{color:var(--down)}
+canvas{width:100%;height:260px;display:block;touch-action:pan-y}
+#ranges,#tiles{display:flex;gap:6px;margin-bottom:8px}
+#tiles div{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px}
+#read{min-height:1.45em;color:var(--acc)}
 </style>
 </head>
 <body>
 <main>
-<h1>Meine Kurse</h1>
-<div class="row">
-<input id="key" type="password" placeholder="Finnhub API-Key einfügen" aria-label="API-Key">
-<button id="go">Verbinden</button>
-</div>
-<div class="row" style="margin-top:8px"><input id="key2" type="password" placeholder="Twelve-Data API-Key einfügen" aria-label="Twelve-Data API-Key"></div>
-<p id="status" role="status">Noch nicht verbunden.</p>
+<h1>Nicos Börsenseite</h1>
+<details id="setup" open><summary>Zugangsschlüssel</summary>
+<input id="key" type="password" placeholder="Finnhub API-Key" aria-label="Finnhub API-Key">
+<input id="key2" type="password" placeholder="Twelve-Data API-Key" aria-label="Twelve-Data API-Key">
+<button id="go">Verbinden</button></details>
+<small id="status" role="status">Noch nicht verbunden.</small>
 <div id="list"></div>
-<h2 id="title" style="font-size:1.1rem"></h2>
-<div class="row" id="ranges" style="margin-bottom:8px"></div>
-<svg id="chart" viewBox="0 0 600 220" preserveAspectRatio="none" role="img" aria-label="Kursverlauf"></svg>
-<small id="range"></small>
-<div id="ind" style="margin-top:12px"></div>
+<section><h2 id="title"></h2><div id="ranges"></div><div id="read">Mit dem Finger über das Diagramm fahren.</div><canvas id="chart"></canvas></section>
+<section><h2>Indikatoren</h2><div id="tiles"></div></section>
+<section><h2>Wahrscheinlichkeitswolke: nächste 21 Handelstage</h2><div id="cread">Antippen zeigt die Spanne je Tag.</div><canvas id="cloud"></canvas><div id="odds"></div>
+<small>Simulation aus den bisherigen Tagesschwankungen, ohne Trend. Nachrichten und Überraschungen kennt sie nicht. Keine Vorhersage.</small></section>
 </main>
 <script>
-const stocks=[
- {s:"ANT",n:"Anthropic",c:"USD"},
- {s:"NVDA",n:"NVIDIA",c:"USD"},
- {s:"MRVL",n:"Marvell Technology",c:"USD"},
- {s:"IREN",n:"IREN",c:"USD"},
- {s:"STERV.HE",n:"Stora Enso",c:"EUR"}
-];
-stocks.forEach(x=>x.hist=[]);
-let mode="Live",hkey="",key="",rate=null,rateDate="",sel=stocks[0],ws;
 const $=id=>document.getElementById(id);
-const fmt=(v,c)=>v.toLocaleString("de-DE",{style:"currency",currency:c});
-
-function add(x,p,t){
- x.p=p;
- const last=x.hist[x.hist.length-1];
- if(last&&t-last.t<1000) last.p=p; else x.hist.push({t,p});
- if(x.hist.length>900) x.hist.shift();
-}
-const modes={"Live":0,"1 Woche":5,"1 Monat":22,"1 Jahr":252};
+const stocks=[["ANT","Anthropic","USD"],["NVDA","NVIDIA","USD"],["MRVL","Marvell Technology","USD"],["IREN","IREN","USD"],["STERV.HE","Stora Enso","EUR"]].map(a=>({s:a[0],n:a[1],c:a[2],hist:[]}));
+const modes={"Live":0,"1W":5,"1M":22,"1J":252};
+let sel=stocks[1],mode="1M",key="",hkey="",rate=null,ws,view=null,cursor=null,cday=null,paths=null,sig=0;
+const fmt=(v,c=sel.c)=>v.toLocaleString("de-DE",{style:"currency",currency:c});
+const pct=v=>(v>=0?"+":"")+v.toFixed(2).replace(".",",")+" %";
+const date=t=>mode==="Live"?new Date(t).toLocaleTimeString("de-DE"):new Date(t).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"2-digit"});
+function add(x,p,t){x.p=p;const l=x.hist[x.hist.length-1];if(l&&t-l.t<1000)l.p=p;else x.hist.push({t,p});if(x.hist.length>900)x.hist.shift()}
 async function history(x){
- if(x.days||x.loading) return;
- if(!hkey){x.herr="Für den Verlauf den Twelve-Data-Key einfügen und auf Verbinden tippen.";return}
- x.loading=true;x.herr="Verlauf lädt …";draw();
+ if(x.days||x.loading||!hkey)return;
+ x.loading=true;x.err2="";
  try{
   const sym=x.s==="STERV.HE"?"STERV&exchange=HEL":x.s;
   const j=await(await fetch("https://api.twelvedata.com/time_series?symbol="+sym+"&interval=1day&outputsize=252&apikey="+encodeURIComponent(hkey))).json();
-  if(j.status!=="ok") throw j.message||"Unbekannter Fehler";
-  x.days=j.values.reverse().map(v=>({t:Date.parse(v.datetime),p:Number(v.close)}));
-  x.herr="";
- }catch(e){x.herr="Verlauf nicht verfügbar: "+(typeof e==="string"?e:"keine Verbindung")}
- x.loading=false;draw();
-}
-function ranges(){
- const box=$("ranges");
- if(!box.children.length) Object.keys(modes).forEach(m=>{
-  const b=document.createElement("button");b.textContent=m;
-  b.onclick=()=>{mode=m;if(m!=="Live"){sel.herr="";history(sel)}draw()};
-  box.append(b);
- });
- [...box.children].forEach(b=>b.setAttribute("aria-pressed",b.textContent===mode));
-}
-function sma(a,n){return a.map((_,i)=>i<n-1?null:a.slice(i-n+1,i+1).reduce((s,v)=>s+v,0)/n)}
-function rsi(a,n=14){
- if(a.length<=n) return null;
- let up=0,dn=0;
- for(let i=1;i<a.length;i++){
-  const d=a[i]-a[i-1],g=Math.max(d,0),l=Math.max(-d,0);
-  if(i<=n){up+=g/n;dn+=l/n}else{up=(up*(n-1)+g)/n;dn=(dn*(n-1)+l)/n}
- }
- return dn?100-100/(1+up/dn):up?100:50;
-}
-function indicators(){
- if(!sel.days){$("ind").textContent=sel.herr||"Indikatoren erscheinen, sobald der Verlauf geladen ist.";return}
- const c=sel.days.map(d=>d.p),v=rsi(c);
- const text=v===null?"zu wenig Daten":v.toFixed(0)+(v>70?" (stark gestiegen, „überkauft“)":v<30?" (stark gefallen, „überverkauft“)":" (neutraler Bereich)");
- const avg=n=>{const m=sma(c,n)[c.length-1];return m==null?"zu wenig Daten":fmt(m,sel.c)+(c[c.length-1]>m?" (Kurs liegt darüber)":" (Kurs liegt darunter)")};
- $("ind").innerHTML="<b>RSI (14 Tage):</b> "+text+"<br><b style='color:#d08400'>Ø 20 Tage:</b> "+avg(20)+"<br><b style='color:#9b59d0'>Ø 50 Tage:</b> "+avg(50)+"<small>Berechnet aus Schlusskursen. Kein Kauf- oder Verkaufssignal.</small>";
-}
-function draw(){
- $("list").replaceChildren(...stocks.map(x=>{
-  const b=document.createElement("button");
-  b.setAttribute("aria-pressed",x===sel);
-  let right="<small>"+(x.err||"lädt …")+"</small>";
-  if(x.p){
-   const eur=x.c==="EUR"?x.p:rate&&x.p/rate;
-   const usd=x.c==="USD"?x.p:rate&&x.p*rate;
-   const d=x.pc?(x.p/x.pc-1)*100:0;
-   right="<span class='num'>"+(eur?fmt(eur,"EUR"):"– €")+" | "+(usd?fmt(usd,"USD"):"– $")+
-    "<small class='"+(d>=0?"up":"down")+"'>"+(d>=0?"+":"")+d.toFixed(2).replace(".",",")+" % zum Vortag</small></span>";
-  }
-  b.innerHTML="<span>"+x.n+"<small>"+x.s+"</small></span>"+right;
-  b.onclick=()=>{sel=x;history(x);draw()};
-  return b;
- }));
- ranges();
- indicators();
- $("title").textContent=sel.n+(mode==="Live"?" seit dem Öffnen":", "+mode)+" ("+(sel.c==="EUR"?"Euro":"Dollar")+")";
- const h=mode==="Live"?sel.hist:(sel.days||[]).slice(-modes[mode]);
- if(h.length<2){$("chart").innerHTML="";$("range").textContent=mode==="Live"?"Das Diagramm erscheint, sobald neue Kurse eintreffen (nur während des Handels).":sel.herr||"Verlauf lädt …";return}
- const all=(sel.days||[]).map(d=>d.p);
- const lines=mode==="Live"?[]:[[20,"#d08400"],[50,"#9b59d0"]].map(([n,col])=>({col,v:sma(all,n).slice(-h.length)}));
- const ps=h.map(a=>a.p).concat(...lines.map(l=>l.v.filter(y=>y!=null))),lo=Math.min(...ps),hi=Math.max(...ps),t0=h[0].t,span=h[h.length-1].t-t0||1;
- const pts=h.map(a=>((a.t-t0)/span*590+5)+","+(210-(hi>lo?(a.p-lo)/(hi-lo):.5)*200)).join(" ");
- $("chart").innerHTML="<polyline fill='none' stroke='var(--acc)' stroke-width='2' vector-effect='non-scaling-stroke' points='"+pts+"'/>"+lines.map(l=>"<polyline fill='none' stroke='"+l.col+"' stroke-width='1.5' vector-effect='non-scaling-stroke' points='"+l.v.map((y,i)=>y==null?"":((h[i].t-t0)/span*590+5)+","+(210-(hi>lo?(y-lo)/(hi-lo):.5)*200)).join(" ")+"'/>").join("");
- $("range").textContent="Tief "+fmt(Math.min(...h.map(a=>a.p)),sel.c)+" · Hoch "+fmt(Math.max(...h.map(a=>a.p)),sel.c)+(rateDate?" · EUR/USD "+rate+" (Stand "+rateDate+")":"");
-}
-async function loadRate(){
- try{
-  const j=await(await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD")).json();
-  rate=j.rates.USD;rateDate=j.date;
- }catch(e){rateDate=""}
+  if(j.status!=="ok")throw j.message||"Fehler";
+  x.days=j.values.reverse().map(v=>({t:Date.parse(v.datetime),p:+v.close}));
+ }catch(e){x.err2="Verlauf nicht verfügbar: "+(typeof e==="string"?e:"keine Verbindung")}
+ x.loading=false;if(x===sel)full();
 }
 async function quote(x){
  try{
   const r=await fetch("https://finnhub.io/api/v1/quote?symbol="+x.s+"&token="+encodeURIComponent(key));
-  if(r.status===401) throw "Key ungültig";
-  if(r.status===403) throw "nicht im Gratis-Tarif";
-  if(!r.ok) throw "Fehler "+r.status;
-  const j=await r.json();
-  if(!j.c) throw "keine Daten";
+  if(!r.ok)throw r.status===403?"nicht im Gratis-Tarif":r.status===401?"Key ungültig":"Fehler "+r.status;
+  const j=await r.json();if(!j.c)throw "keine Daten";
   x.pc=j.pc;x.err="";add(x,j.c,Date.now());
  }catch(e){x.err=typeof e==="string"?e:"keine Verbindung"}
 }
 function live(){
  if(ws){ws.onclose=null;ws.close()}
  ws=new WebSocket("wss://ws.finnhub.io?token="+encodeURIComponent(key));
- ws.onopen=()=>{stocks.filter(x=>x.c==="USD").forEach(x=>ws.send(JSON.stringify({type:"subscribe",symbol:x.s})));$("status").textContent="Verbunden. Live-Kurse laufen während des Handels."};
- ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type!=="trade")return;m.data.forEach(d=>{const x=stocks.find(a=>a.s===d.s);if(x)add(x,d.p,d.t)})};
- ws.onclose=()=>{$("status").textContent="Verbindung getrennt, neuer Versuch …";setTimeout(live,5000)};
+ ws.onopen=()=>{stocks.filter(x=>x.c==="USD").forEach(x=>ws.send(JSON.stringify({type:"subscribe",symbol:x.s})));$("status").textContent="Verbunden."};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==="trade")m.data.forEach(d=>{const x=stocks.find(a=>a.s===d.s);if(x)add(x,d.p,d.t)})};
+ ws.onclose=()=>{$("status").textContent="Getrennt, neuer Versuch …";setTimeout(live,5000)};
 }
-async function start(){
- key=$("key").value.trim();
- hkey=$("key2").value.trim();
- try{localStorage.setItem("tdKey",hkey)}catch(e){}
- stocks.forEach(x=>{x.days=null;x.herr=""});
- if(!key){$("status").textContent="Bitte zuerst den API-Key einfügen.";return}
- try{localStorage.setItem("fhKey",key)}catch(e){}
- $("status").textContent="Verbinde …";
- await Promise.all([loadRate(),...stocks.map(quote)]);
- live();draw();
- history(sel);
+function list(){
+ $("list").replaceChildren(...stocks.map(x=>{
+  const b=document.createElement("button");b.setAttribute("aria-pressed",x===sel);
+  let right="<small>"+(x.err||"–")+"</small>";
+  const p=x.p||(x.days&&x.days[x.days.length-1].p);
+  if(p){
+   const eur=x.c==="EUR"?p:rate&&p/rate,usd=x.c==="USD"?p:rate&&p*rate,d=x.pc&&x.p?(x.p/x.pc-1)*100:null;
+   right="<span class='r'>"+(eur?fmt(eur,"EUR"):"– €")+" | "+(usd?fmt(usd,"USD"):"– $")+(d===null?"<small>letzter Schlusskurs</small>":"<small class='"+(d>=0?"up":"down")+"'>"+pct(d)+"</small>")+"</span>";
+  }
+  b.innerHTML="<span>"+x.n+"<small>"+x.s+"</small></span>"+right;
+  b.onclick=()=>{sel=x;cursor=cday=null;history(x);full()};
+  return b;
+ }));
 }
-$("go").onclick=start;
-setInterval(()=>{if(key)draw()},1000);
+function ctx(id){const c=$(id),d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}const g=c.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.font="11px system-ui";return{g,w,h}}
+function line(g,pts,col,width){g.strokeStyle=col;g.lineWidth=width;g.beginPath();pts.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.stroke()}
+const sma=(a,n)=>a.map((_,i)=>i<n-1?null:a.slice(i-n+1,i+1).reduce((s,v)=>s+v,0)/n);
+function chart(){
+ const{g,w,h}=ctx("chart");view=null;
+ $("title").textContent=sel.n+" · "+(sel.c==="EUR"?"Euro":"Dollar");
+ const data=mode==="Live"?sel.hist:(sel.days||[]).slice(-modes[mode]);
+ if(data.length<2){g.fillStyle="#8496ad";g.fillText(mode==="Live"?"Warte auf neue Kurse (US-Handel ab 15:30).":sel.err2||(hkey?"Verlauf lädt …":"Erst verbinden."),8,30);return}
+ const all=(sel.days||[]).map(d=>d.p),avg=mode==="Live"?[]:[[20,"#f4a93c"],[50,"#b083f0"]].map(([n,c])=>[c,sma(all,n).slice(-data.length)]);
+ const vals=data.map(d=>d.p).concat(...avg.map(a=>a[1].filter(v=>v!=null)));
+ let lo=Math.min(...vals),hi=Math.max(...vals);const pad=(hi-lo)*.08||1;lo-=pad;hi+=pad;
+ const R=w-58,B=h-20,X=i=>i/(data.length-1)*R,Y=v=>8+(hi-v)/(hi-lo)*(B-8);
+ g.fillStyle="#8496ad";
+ for(let i=0;i<5;i++){const v=lo+(hi-lo)*i/4;line(g,[[0,Y(v)],[R,Y(v)]],"#1f2b3d",1);g.fillText(v.toFixed(2).replace(".",","),R+6,Y(v)+4)}
+ [0,.5,1].forEach(f=>{g.textAlign=f===0?"left":f===1?"right":"center";g.fillText(date(data[Math.round(f*(data.length-1))].t),f*R,h-5)});g.textAlign="left";
+ const pts=data.map((d,i)=>[X(i),Y(d.p)]);
+ const grad=g.createLinearGradient(0,0,0,B);grad.addColorStop(0,"#4cc9f055");grad.addColorStop(1,"#4cc9f000");
+ g.fillStyle=grad;g.beginPath();g.moveTo(0,B);pts.forEach(p=>g.lineTo(...p));g.lineTo(R,B);g.fill();
+ avg.forEach(([c,a])=>line(g,a.map((v,i)=>v==null?null:[X(i),Y(v)]).filter(Boolean),c,1.2));
+ line(g,pts,"#4cc9f0",2);
+ view={data,R};
+ if(cursor!=null){
+  const i=Math.max(0,Math.min(data.length-1,Math.round(cursor/R*(data.length-1)))),d=data[i];
+  line(g,[[X(i),8],[X(i),B]],"#eaf2fb88",1);line(g,[[0,Y(d.p)],[R,Y(d.p)]],"#eaf2fb88",1);
+  g.fillStyle="#eaf2fb";g.beginPath();g.arc(X(i),Y(d.p),4,0,7);g.fill();
+  $("read").textContent=date(d.t)+" · "+fmt(d.p)+" · "+pct((d.p/data[0].p-1)*100)+" seit Beginn";
+ }
+}
+function tiles(){
+ const c=(sel.days||[]).map(d=>d.p);
+ let rsi="–";
+ if(c.length>14){let u=0,d=0;for(let i=1;i<c.length;i++){const x=c[i]-c[i-1],a=Math.max(x,0),b=Math.max(-x,0);if(i<=14){u+=a/14;d+=b/14}else{u=(u*13+a)/14;d=(d*13+b)/14}}const v=d?100-100/(1+u/d):100;rsi=v.toFixed(0)+(v>70?" hoch":v<30?" tief":" neutral")}
+ const m=n=>c.length<n?"zu wenig Daten":fmt(sma(c,n)[c.length-1]);
+ $("tiles").innerHTML=[["RSI 14",rsi,"--acc"],["Ø 20 Tage",m(20),""],["Ø 50 Tage",m(50),""]].map((t,i)=>"<div><small style='color:"+["#4cc9f0","#f4a93c","#b083f0"][i]+"'>"+t[0]+"</small>"+t[1]+"</div>").join("");
+}
+function simulate(){
+ paths=null;$("odds").textContent="";
+ const c=(sel.days||[]).map(d=>d.p).slice(-91);
+ if(c.length<11){$("odds").textContent="Noch zu wenig Verlaufsdaten.";return}
+ const r=c.slice(1).map((v,i)=>Math.log(v/c[i])),mean=r.reduce((a,b)=>a+b)/r.length;
+ sig=Math.sqrt(r.reduce((a,b)=>a+(b-mean)**2,0)/(r.length-1));
+ const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random());
+ paths=Array.from({length:3000},()=>{let v=0;const p=[0];for(let i=0;i<21;i++){v+=sig*gauss();p.push(v)}return p});
+ const share=f=>Math.round(paths.filter(p=>f(Math.exp(p[21]))).length/30)+" %";
+ $("odds").innerHTML="<span class='up'>Über +5 %: "+share(e=>e>1.05)+"</span> · <span class='down'>Unter −5 %: "+share(e=>e<.95)+"</span> · dazwischen: "+share(e=>e>=.95&&e<=1.05);
+}
+function cloud(t){
+ const{g,w,h}=ctx("cloud");
+ if(paths){
+  const max=sig*Math.sqrt(21)*2.6,X=d=>d/21*(w-8)+4,Y=v=>h/2-v/max*(h/2-6);
+  g.globalCompositeOperation="lighter";
+  const phase=matchMedia("(prefers-reduced-motion: reduce)").matches?0:(t||0)/1400;
+  for(let i=0;i<900;i++){
+   const p=paths[i],d=(phase+i*.618)%1*21,a=Math.floor(d),v=p[a]+(p[Math.min(21,a+1)]-p[a])*(d-a);
+   if(i<120)line(g,p.map((y,k)=>[X(k),Y(y)]),p[21]>0?"#3ddc9712":"#ff6b7d12",1);
+   g.fillStyle=v>0?"#3ddc97":"#ff6b7d";g.fillRect(X(d),Y(v),2,2);
+  }
+  g.globalCompositeOperation="source-over";
+  const last=sel.days[sel.days.length-1].p,band=(d,z)=>z*sig*Math.sqrt(d);
+  [1.645,-1.645,0].forEach(z=>line(g,Array.from({length:22},(_,d)=>[X(d),Y(band(d,z))]),"#eaf2fbaa",1));
+  if(cday!=null){line(g,[[X(cday),0],[X(cday),h]],"#4cc9f0",1);$("cread").textContent="Tag "+cday+": in 90 % der Fälle zwischen "+fmt(last*Math.exp(band(cday,-1.645)))+" und "+fmt(last*Math.exp(band(cday,1.645)))}
+ }
+ requestAnimationFrame(cloud);
+}
+function ranges(){
+ $("ranges").replaceChildren(...Object.keys(modes).map(m=>{const b=document.createElement("button");b.textContent=m;b.setAttribute("aria-pressed",m===mode);b.onclick=()=>{mode=m;cursor=null;ranges();chart()};return b}));
+}
+function full(){$("read").textContent="Mit dem Finger über das Diagramm fahren.";$("cread").textContent="Antippen zeigt die Spanne je Tag.";list();chart();tiles();simulate()}
+const point=e=>{if(view){cursor=e.offsetX;chart()}};
+$("chart").onpointerdown=point;$("chart").onpointermove=point;
+$("cloud").onpointerdown=$("cloud").onpointermove=e=>{cday=Math.max(1,Math.min(21,Math.round(e.offsetX/$("cloud").clientWidth*21)))};
+$("go").onclick=async()=>{
+ key=$("key").value.trim();hkey=$("key2").value.trim();
+ if(!key){$("status").textContent="Bitte den Finnhub-Key einfügen.";return}
+ try{localStorage.setItem("fhKey",key);localStorage.setItem("tdKey",hkey)}catch(e){}
+ $("status").textContent="Verbinde …";$("setup").open=false;
+ stocks.forEach(x=>x.days=null);
+ try{rate=(await(await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD")).json()).rates.USD}catch(e){}
+ await Promise.all(stocks.map(quote));
+ live();full();history(sel);
+};
+setInterval(()=>{if(key){list();if(mode==="Live")chart()}},1000);
+onresize=chart;
 try{$("key").value=localStorage.getItem("fhKey")||"";$("key2").value=localStorage.getItem("tdKey")||""}catch(e){}
-draw();
+ranges();full();requestAnimationFrame(cloud);
 </script>
 </body>
 </html>
