@@ -19,6 +19,14 @@ canvas{width:100%;height:260px;display:block;touch-action:pan-y}
 #ranges,#tiles{display:flex;gap:6px;margin-bottom:8px}
 #tiles div{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px}
 #read{min-height:1.45em;color:var(--acc)}
+body{background:radial-gradient(90% 40% at 50% 0,#12315a 0,transparent 70%),repeating-linear-gradient(0deg,#4cc9f00d 0 1px,transparent 1px 32px),repeating-linear-gradient(90deg,#4cc9f00d 0 1px,transparent 1px 32px),var(--bg);min-height:100vh}
+h1,h2{font-family:ui-monospace,Menlo,monospace;text-transform:uppercase;letter-spacing:.12em;color:#bdefff;text-shadow:0 0 12px #4cc9f0}
+section,#list button{background:linear-gradient(135deg,#102036e6,#0a101ce6);border-color:#4cc9f040;box-shadow:0 0 18px #4cc9f01f,inset 0 0 24px #4cc9f00d}
+section{border-radius:2px;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
+#list button{border-radius:2px;border-left:3px solid #4cc9f055}
+#list button[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 18px #4cc9f070;color:var(--ink)}
+button[aria-pressed=true]{box-shadow:0 0 12px #4cc9f080}
+#orbit{height:300px;touch-action:manipulation}
 </style>
 </head>
 <body>
@@ -29,6 +37,7 @@ canvas{width:100%;height:260px;display:block;touch-action:pan-y}
 <input id="key2" type="password" placeholder="Twelve-Data API-Key" aria-label="Twelve-Data API-Key">
 <button id="go">Verbinden</button></details>
 <small id="status" role="status">Noch nicht verbunden.</small>
+<section><h2>Markt-Radar</h2><canvas id="orbit" aria-label="Markt-Radar"></canvas><small>Je größer und weiter außen, desto stärker die Bewegung heute. Grün steigt, rot fällt. Zum Auswählen antippen.</small></section>
 <div id="list"></div>
 <section><h2 id="title"></h2><div id="ranges"></div><div id="read">Mit dem Finger über das Diagramm fahren.</div><canvas id="chart"></canvas></section>
 <section><h2>Indikatoren</h2><div id="tiles"></div></section>
@@ -103,7 +112,7 @@ function chart(){
  const grad=g.createLinearGradient(0,0,0,B);grad.addColorStop(0,"#4cc9f055");grad.addColorStop(1,"#4cc9f000");
  g.fillStyle=grad;g.beginPath();g.moveTo(0,B);pts.forEach(p=>g.lineTo(...p));g.lineTo(R,B);g.fill();
  avg.forEach(([c,a])=>line(g,a.map((v,i)=>v==null?null:[X(i),Y(v)]).filter(Boolean),c,1.2));
- line(g,pts,"#4cc9f0",2);
+ g.shadowColor="#4cc9f0";g.shadowBlur=12;line(g,pts,"#4cc9f0",2);g.shadowBlur=0;
  view={data,R};
  if(cursor!=null){
   const i=Math.max(0,Math.min(data.length-1,Math.round(cursor/R*(data.length-1)))),d=data[i];
@@ -148,6 +157,28 @@ function cloud(t){
  }
  requestAnimationFrame(cloud);
 }
+let dots=[];
+function orbit(t){
+ const{g,w,h}=ctx("orbit"),cx=w/2,cy=h/2,R=Math.min(w,h)/2-26;
+ const time=matchMedia("(prefers-reduced-motion: reduce)").matches?0:(t||0)/1000;
+ g.strokeStyle="#4cc9f033";g.lineWidth=1;
+ [.34,.56,.78,1].forEach(f=>{g.beginPath();g.arc(cx,cy,R*f,0,7);g.stroke()});
+ for(let i=0;i<24;i++){const a=time*.8-i*.035;line(g,[[cx,cy],[cx+Math.cos(a)*R,cy+Math.sin(a)*R]],"rgba(76,201,240,"+(.22-i*.009)+")",2)}
+ dots=stocks.map((x,i)=>{
+  const d=x.pc&&x.p?(x.p/x.pc-1)*100:null,m=Math.min(Math.abs(d||0),8)/8;
+  const a=i/stocks.length*6.283+time*.12,q=R*(.34+.66*m),X=cx+Math.cos(a)*q,Y=cy+Math.sin(a)*q;
+  const col=d===null?"#8496ad":d>=0?"#3ddc97":"#ff6b7d";
+  line(g,[[cx,cy],[X,Y]],col+"55",1);
+  g.shadowColor=col;g.shadowBlur=x===sel?28:14;g.fillStyle=col;g.beginPath();g.arc(X,Y,5+m*10+Math.sin(time*3+i),0,7);g.fill();g.shadowBlur=0;
+  if(x===sel){g.strokeStyle="#eaf2fb";g.beginPath();g.arc(X,Y,11+m*10,0,7);g.stroke()}
+  g.fillStyle="#eaf2fb";g.textAlign="center";g.fillText(x.s.split(".")[0]+(d===null?"":" "+pct(d)),Math.max(34,Math.min(w-34,X)),Y+26+m*6>h?Y-20:Y+26+m*6);
+  return{x,X,Y};
+ });
+ g.textAlign="left";
+ g.shadowColor="#4cc9f0";g.shadowBlur=30;g.fillStyle="#bdefff";g.beginPath();g.arc(cx,cy,7+Math.sin(time*2)*2,0,7);g.fill();g.shadowBlur=0;
+ requestAnimationFrame(orbit);
+}
+$("orbit").onclick=e=>{const n=dots.map(d=>[Math.hypot(d.X-e.offsetX,d.Y-e.offsetY),d.x]).sort((a,b)=>a[0]-b[0])[0];if(n&&n[0]<44){sel=n[1];cursor=cday=null;history(sel);full()}};
 function ranges(){
  $("ranges").replaceChildren(...Object.keys(modes).map(m=>{const b=document.createElement("button");b.textContent=m;b.setAttribute("aria-pressed",m===mode);b.onclick=()=>{mode=m;cursor=null;ranges();chart()};return b}));
 }
@@ -168,7 +199,7 @@ $("go").onclick=async()=>{
 setInterval(()=>{if(key){list();if(mode==="Live")chart()}},1000);
 onresize=chart;
 try{$("key").value=localStorage.getItem("fhKey")||"";$("key2").value=localStorage.getItem("tdKey")||""}catch(e){}
-ranges();full();requestAnimationFrame(cloud);
+ranges();full();requestAnimationFrame(cloud);requestAnimationFrame(orbit);
 </script>
 </body>
 </html>
