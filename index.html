@@ -36,6 +36,7 @@ svg{width:100%;height:220px;background:var(--card);border:1px solid var(--line);
 <div class="row" id="ranges" style="margin-bottom:8px"></div>
 <svg id="chart" viewBox="0 0 600 220" preserveAspectRatio="none" role="img" aria-label="Kursverlauf"></svg>
 <small id="range"></small>
+<div id="ind" style="margin-top:12px"></div>
 </main>
 <script>
 const stocks=[
@@ -79,6 +80,23 @@ function ranges(){
  });
  [...box.children].forEach(b=>b.setAttribute("aria-pressed",b.textContent===mode));
 }
+function sma(a,n){return a.map((_,i)=>i<n-1?null:a.slice(i-n+1,i+1).reduce((s,v)=>s+v,0)/n)}
+function rsi(a,n=14){
+ if(a.length<=n) return null;
+ let up=0,dn=0;
+ for(let i=1;i<a.length;i++){
+  const d=a[i]-a[i-1],g=Math.max(d,0),l=Math.max(-d,0);
+  if(i<=n){up+=g/n;dn+=l/n}else{up=(up*(n-1)+g)/n;dn=(dn*(n-1)+l)/n}
+ }
+ return dn?100-100/(1+up/dn):up?100:50;
+}
+function indicators(){
+ if(!sel.days){$("ind").textContent=sel.herr||"Indikatoren erscheinen, sobald der Verlauf geladen ist.";return}
+ const c=sel.days.map(d=>d.p),v=rsi(c);
+ const text=v===null?"zu wenig Daten":v.toFixed(0)+(v>70?" (stark gestiegen, „überkauft“)":v<30?" (stark gefallen, „überverkauft“)":" (neutraler Bereich)");
+ const avg=n=>{const m=sma(c,n)[c.length-1];return m==null?"zu wenig Daten":fmt(m,sel.c)+(c[c.length-1]>m?" (Kurs liegt darüber)":" (Kurs liegt darunter)")};
+ $("ind").innerHTML="<b>RSI (14 Tage):</b> "+text+"<br><b style='color:#d08400'>Ø 20 Tage:</b> "+avg(20)+"<br><b style='color:#9b59d0'>Ø 50 Tage:</b> "+avg(50)+"<small>Berechnet aus Schlusskursen. Kein Kauf- oder Verkaufssignal.</small>";
+}
 function draw(){
  $("list").replaceChildren(...stocks.map(x=>{
   const b=document.createElement("button");
@@ -92,17 +110,20 @@ function draw(){
     "<small class='"+(d>=0?"up":"down")+"'>"+(d>=0?"+":"")+d.toFixed(2).replace(".",",")+" % zum Vortag</small></span>";
   }
   b.innerHTML="<span>"+x.n+"<small>"+x.s+"</small></span>"+right;
-  b.onclick=()=>{sel=x;if(mode!=="Live")history(x);draw()};
+  b.onclick=()=>{sel=x;history(x);draw()};
   return b;
  }));
  ranges();
+ indicators();
  $("title").textContent=sel.n+(mode==="Live"?" seit dem Öffnen":", "+mode)+" ("+(sel.c==="EUR"?"Euro":"Dollar")+")";
  const h=mode==="Live"?sel.hist:(sel.days||[]).slice(-modes[mode]);
  if(h.length<2){$("chart").innerHTML="";$("range").textContent=mode==="Live"?"Das Diagramm erscheint, sobald neue Kurse eintreffen (nur während des Handels).":sel.herr||"Verlauf lädt …";return}
- const ps=h.map(a=>a.p),lo=Math.min(...ps),hi=Math.max(...ps),t0=h[0].t,span=h[h.length-1].t-t0||1;
+ const all=(sel.days||[]).map(d=>d.p);
+ const lines=mode==="Live"?[]:[[20,"#d08400"],[50,"#9b59d0"]].map(([n,col])=>({col,v:sma(all,n).slice(-h.length)}));
+ const ps=h.map(a=>a.p).concat(...lines.map(l=>l.v.filter(y=>y!=null))),lo=Math.min(...ps),hi=Math.max(...ps),t0=h[0].t,span=h[h.length-1].t-t0||1;
  const pts=h.map(a=>((a.t-t0)/span*590+5)+","+(210-(hi>lo?(a.p-lo)/(hi-lo):.5)*200)).join(" ");
- $("chart").innerHTML="<polyline fill='none' stroke='var(--acc)' stroke-width='2' vector-effect='non-scaling-stroke' points='"+pts+"'/>";
- $("range").textContent="Tief "+fmt(lo,sel.c)+" · Hoch "+fmt(hi,sel.c)+(rateDate?" · EUR/USD "+rate+" (Stand "+rateDate+")":"");
+ $("chart").innerHTML="<polyline fill='none' stroke='var(--acc)' stroke-width='2' vector-effect='non-scaling-stroke' points='"+pts+"'/>"+lines.map(l=>"<polyline fill='none' stroke='"+l.col+"' stroke-width='1.5' vector-effect='non-scaling-stroke' points='"+l.v.map((y,i)=>y==null?"":((h[i].t-t0)/span*590+5)+","+(210-(hi>lo?(y-lo)/(hi-lo):.5)*200)).join(" ")+"'/>").join("");
+ $("range").textContent="Tief "+fmt(Math.min(...h.map(a=>a.p)),sel.c)+" · Hoch "+fmt(Math.max(...h.map(a=>a.p)),sel.c)+(rateDate?" · EUR/USD "+rate+" (Stand "+rateDate+")":"");
 }
 async function loadRate(){
  try{
@@ -138,7 +159,7 @@ async function start(){
  $("status").textContent="Verbinde …";
  await Promise.all([loadRate(),...stocks.map(quote)]);
  live();draw();
- if(mode!=="Live")history(sel);
+ history(sel);
 }
 $("go").onclick=start;
 setInterval(()=>{if(key)draw()},1000);
