@@ -28,6 +28,12 @@ section{border-radius:2px;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px)
 button[aria-pressed=true]{box-shadow:0 0 12px #4cc9f080}
 #orbit{height:320px}#cloud{height:320px}input[type=range]{padding:0;accent-color:#4cc9f0}
 #tiles div{min-width:0}input[type=range]{display:block;width:100%;margin:8px 0;box-sizing:border-box}main{overflow-x:hidden}#goal{text-align:center;color:#d3b4ff}
+body,h1,h2{font-family:system-ui,sans-serif}body{background:#000}
+#wolke{clip-path:none;background:#000;border-color:#7c5cff80}#cloud{height:75vh;margin:8px 0;touch-action:pan-y}
+#wolke.full{position:fixed;inset:0;z-index:9;margin:0;overflow:auto;padding-top:calc(12px + env(safe-area-inset-top))}
+.row{display:flex;gap:6px}.row>*{flex:1;min-width:0}select{font:inherit;background:#0b0b16;color:var(--ink);border:1px solid #7c5cff80;border-radius:8px;padding:6px}
+label input{width:auto}#odds{white-space:pre-line;color:#d3b4ff}#wolke{position:relative}
+#card{position:absolute;width:180px;padding:8px;background:#12082af2;border:1px solid #c084fc;border-radius:8px;white-space:pre-line;font-size:13px;box-shadow:0 0 18px #a855f7}#card a{color:#67e8f9}
 </style>
 </head>
 <body>
@@ -42,8 +48,14 @@ button[aria-pressed=true]{box-shadow:0 0 12px #4cc9f080}
 <div id="list"></div>
 <section><h2 id="title"></h2><div id="ranges"></div><div id="read">Mit dem Finger über das Diagramm fahren.</div><canvas id="chart"></canvas></section>
 <section><h2>Indikatoren</h2><div id="tiles"></div></section>
-<section><h2>Wahrscheinlichkeitswolke: nächste 21 Handelstage</h2><input id="target" type="number" inputmode="decimal" step="any" placeholder="Dein Kursziel (Heimatwährung)" aria-label="Kursziel"><div id="goal"></div><canvas id="cloud"></canvas><small>Höhe = wie wahrscheinlich ein Kurs ist. Seitlich wischen zum Drehen. Neigung und Tag:</small><input id="tilt2" type="range" min="15" max="90" value="35" aria-label="Neigung Wolke"><input id="day" type="range" min="1" max="21" value="21" aria-label="Handelstag"><div id="cread"></div><div id="odds"></div>
-<small>Simulation aus den bisherigen Tagesschwankungen, ohne Trend. Nachrichten und Überraschungen kennt sie nicht. Keine Vorhersage.</small></section>
+<section id="wolke"><h2>Wahrscheinlichkeitswolke</h2><button id="fs">Vollbild</button>
+<div class="row"><select id="hor" aria-label="Zeitraum"><option value="5">1 Woche</option><option value="21" selected>1 Monat</option><option value="63">3 Monate</option></select><select id="win" aria-label="Berechnung aus"><option value="21">Basis: 1 Monat</option><option value="63" selected>Basis: 3 Monate</option><option value="251">Basis: 1 Jahr</option></select><select id="cmp" aria-label="Vergleich"><option value="">Kein Vergleich</option></select></div>
+<canvas id="cloud"></canvas><div id="card" hidden></div><input id="day" type="range" min="1" max="21" value="21" aria-label="Tag">
+<div class="row"><input id="target" type="number" step="any" placeholder="Ziel 1"><input id="target2" type="number" step="any" placeholder="Ziel 2"></div>
+<div class="row"><input id="loss" type="number" step="any" placeholder="Verlustgrenze"><input id="buy" type="number" step="any" placeholder="Kaufpreis"></div>
+<label><input id="trend" type="checkbox" checked> Trend</label> <label><input id="anl" type="checkbox" checked> Analysten</label>
+<div id="odds"></div><small id="back"></small><small id="src"></small>
+<details><summary>ⓘ Wie wird gerechnet?</summary><small>2.000 Zufallsverläufe aus den Tagesschwankungen. Trend: ein Viertel des bisherigen Durchschnitts. Analysten: höchstens ±5 % pro Jahr, eine selbst gewählte Annahme. Meldungen werden nur angezeigt und fließen nicht in die Zahlen ein. Keine Vorhersage.</small></details></section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -129,81 +141,129 @@ function tiles(){
  const m=n=>c.length<n?"zu wenig Daten":fmt(sma(c,n)[c.length-1]);
  $("tiles").innerHTML=[["RSI 14",rsi,"--acc"],["Ø 20 Tage",m(20),""],["Ø 50 Tage",m(50),""]].map((t,i)=>"<div><small style='color:"+["#4cc9f0","#f4a93c","#b083f0"][i]+"'>"+t[0]+"</small>"+t[1]+"</div>").join("");
 }
-function simulate(){
- paths=null;$("odds").textContent="";
- const c=(sel.days||[]).map(d=>d.p).slice(-91);
- if(c.length<11){$("odds").textContent="Noch zu wenig Verlaufsdaten.";return}
- const r=c.slice(1).map((v,i)=>Math.log(v/c[i])),mean=r.reduce((a,b)=>a+b)/r.length;
- sig=Math.sqrt(r.reduce((a,b)=>a+(b-mean)**2,0)/(r.length-1));
- const gauss=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(6.283*Math.random());
- paths=Array.from({length:3000},()=>{let v=0;const p=[0];for(let i=0;i<21;i++){v+=sig*gauss();p.push(v)}return p});
- const share=f=>Math.round(paths.filter(p=>f(Math.exp(p[21]))).length/30)+" %";
- $("odds").innerHTML="<span class='up'>Über +5 %: "+share(e=>e>1.05)+"</span> · <span class='down'>Unter −5 %: "+share(e=>e<.95)+"</span> · dazwischen: "+share(e=>e>=.95&&e<=1.05);
+let H=21,WIN=63,cmp=null,zoom=1,burst=null,news=[],an=null,earn=null,extra="",born=null,old=[],scr=[],hits=[],audio;
+const Q=id=>$(id),num=id=>{const v=parseFloat(Q(id).value);return v>0?v:null};
+function model(x,win,n){
+ const c=(x.days||[]).map(d=>d.p);if(c.length<11)return null;
+ const s=c.slice(-win-1),r=s.slice(1).map((v,i)=>Math.log(v/s[i])),m=r.reduce((a,b)=>a+b)/r.length;
+ const sd=Math.sqrt(r.reduce((a,b)=>a+(b-m)**2,0)/(r.length-1));
+ let mu=Q("trend").checked?m*.25:0;
+ if(Q("anl").checked&&x===sel&&an)mu+=an.score*.05/252;
+ let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+ const paths=Array.from({length:n},()=>{let v=0;const p=[0];for(let i=0;i<H;i++){v+=mu+sd*Math.sqrt(-2*Math.log(rnd()))*Math.cos(6.283*rnd());p.push(v)}return p});
+ return{paths,sd,mu,last:c[c.length-1],c};
 }
+const reach=(m,price,d)=>{const v=Math.log(price/m.last),up=v>=0;return 100*m.paths.filter(p=>p.slice(1,d+1).some(y=>up?y>=v:y<=v)).length/m.paths.length};
+const marks=()=>[["target","Ziel 1","#f0abfc"],["target2","Ziel 2","#67e8f9"],["loss","Verlustgrenze","#ff4d6d"],["buy","Kaufpreis","#ffffff"]].map(([id,n,col])=>({id,n,col,p:num(id)})).filter(k=>k.p);
+let A=null,B=null;
+function simulate(){
+ old=scr;born=null;
+ A=model(sel,WIN,2000);B=cmp&&cmp!==sel?model(cmp,WIN,800):null;
+ if(key&&sel.s!==extra){extra=sel.s;load(sel)}
+ summary();
+}
+function summary(){
+ if(!A){Q("odds").textContent="Noch zu wenig Verlaufsdaten.";Q("back").textContent="";return}
+ const share=f=>Math.round(100*A.paths.filter(p=>f(Math.exp(p[H]))).length/A.paths.length);
+ let t="Über +5 %: "+share(e=>e>1.05)+" % · unter −5 %: "+share(e=>e<.95)+" %";
+ for(const k of marks().filter(k=>k.id!=="buy")){
+  const all=[21,63,251].map(w=>reach(model(sel,w,800),k.p,H));
+  t+="\n"+k.n+" "+fmt(k.p)+": "+Math.round(reach(A,k.p,H))+" % (je nach Zeitraum "+Math.round(Math.min(...all,reach(A,k.p,H)))+"–"+Math.round(Math.max(...all,reach(A,k.p,H)))+" %)";
+ }
+ if(num("buy"))t+="\nAm Ende über Kaufpreis: "+share(e=>e*A.last>num("buy"))+" %";
+ if(B)t+="\n"+cmp.n+" über +5 %: "+Math.round(100*B.paths.filter(p=>Math.exp(p[H])>1.05).length/800)+" %";
+ Q("odds").textContent=t;
+ let ok=0,n=0;const c=A.c;
+ for(let i=WIN>60?60:WIN;i+H<c.length;i++){const s=c.slice(Math.max(0,i-WIN),i+1),r=s.slice(1).map((v,j)=>Math.log(v/s[j])),sd=Math.sqrt(r.reduce((a,b)=>a+b*b,0)/r.length);n++;if(Math.abs(Math.log(c[i+H]/c[i]))<=1.645*sd*Math.sqrt(H))ok++}
+ Q("back").textContent=n>20?"Rückblick: Die 90-%-Spanne traf in "+Math.round(100*ok/n)+" % von "+n+" überlappenden Zeitfenstern.":"Rückblick: noch zu wenig Daten.";
+}
+async function load(x){
+ news=[];an=null;earn=null;Q("src").textContent="";
+ if(!key||x.c!=="USD")return;
+ const day=o=>new Date(Date.now()+o*864e5).toISOString().slice(0,10);
+ const get=async u=>{try{const r=await fetch("https://finnhub.io/api/v1/"+u+"&symbol="+x.s+"&token="+encodeURIComponent(key));return r.ok?await r.json():null}catch(e){return null}};
+ const[a,b,c]=await Promise.all([get("company-news?from="+day(-7)+"&to="+day(0)),get("stock/recommendation?x=1"),get("calendar/earnings?from="+day(0)+"&to="+day(100))]);
+ if(x!==sel)return;
+ const pref=(a||[]).filter(n=>/bloomberg|cnbc|reuters/i.test(n.source));
+ news=(pref.length?pref:a||[]).slice(0,8);
+ const r=b&&b[0];
+ if(r){const n=r.strongBuy+r.buy+r.hold+r.sell+r.strongSell;if(n)an={score:(2*r.strongBuy+r.buy-r.sell-2*r.strongSell)/(2*n),text:"Analysten ("+r.period.slice(0,7)+"): "+(r.strongBuy+r.buy)+" Kaufen, "+r.hold+" Halten, "+(r.sell+r.strongSell)+" Verkaufen"}}
+ const e=c&&c.earningsCalendar&&c.earningsCalendar.map(e=>e.date).sort()[0];
+ if(e)earn={date:e,d:Math.max(1,Math.round((Date.parse(e)-Date.now())/864e5*5/7))};
+ Q("src").textContent=[an?an.text:"Keine Analystendaten.",earn?"Quartalszahlen: "+earn.date:"",news.length?(pref.length?"Gelbe Punkte: Meldungen von Bloomberg, CNBC oder Reuters.":"Gelbe Punkte: andere Quellen, da von deinen drei nichts dabei war."):"Keine Meldungen."].filter(Boolean).join(" · ");
+ A=model(sel,WIN,2000);summary();
+}
+function goal(){burst=performance.now();summary()}
+function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator(),v=audio.createGain();o.frequency.value=880;v.gain.setValueAtTime(.08,audio.currentTime);v.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.15);o.connect(v).connect(audio.destination);o.start();o.stop(audio.currentTime+.15)}catch(e){}}
+function cloud(t){
+ t=t||0;const{g,w,h}=ctx("cloud");scr=[];hits=[];
+ if(born===null)born=t;
+ const age=calm?99:(t-born)/1000;
+ if(age<.8&&old.length){g.fillStyle="#a855f7";g.globalAlpha=1-age/.8;for(const[x,y]of old)g.fillRect(x+(x-w/2)*age*1.5,y+(y-h/2)*age*1.5,2,2);g.globalAlpha=1;scr=old}
+ else if(A){
+  const max=A.sd*Math.sqrt(H)*2.6,S=Math.min(w,h)*.42*zoom,day=Math.min(H,+Q("day").value),built=(age-.8)*H/2.5;
+  const P=(v,d,up)=>proj(v/max*S,up,(d/H-.5)*S*1.9,yaw2,38,w/2,h*.6);
+  const hi=(m,v,d)=>Math.exp(-((v-m.mu*d)**2)/(2*m.sd*m.sd*d))/Math.sqrt(1+d*3/H)*S*.9;
+  const dot=(x,y,col,size,al)=>{g.fillStyle=col;g.globalAlpha=al*.22;g.beginPath();g.arc(x,y,size*3,0,7);g.fill();g.globalAlpha=al;g.beginPath();g.arc(x,y,size,0,7);g.fill()};
+  g.globalCompositeOperation="lighter";
+  const step=Math.max(1,Math.round(H/21));
+  const draw=(m,cols,cnt)=>{for(let d=step;d<=Math.min(H,built);d+=step){
+   const q=m.paths.slice(0,cnt).map(p=>p[d]).sort((a,b)=>a-b);
+   q.forEach((v,i)=>{
+    if(Math.abs(v)>max)return;
+    const s=calm?0:t/700+i*1.7+d,v2=v+Math.sin(s)*max*.015,[x,y]=P(v2,d,hi(m,v,d)+Math.cos(s*1.3)*4),core=i>cnt*.25&&i<cnt*.75,al=d===day?1:.6;
+    if(!calm){const[px,py]=P(v+Math.sin(s-.6)*max*.015,d,hi(m,v,d)+Math.cos((s-.6)*1.3)*4);g.globalAlpha=al*.35;g.strokeStyle=cols[0];g.beginPath();g.moveTo(px,py);g.lineTo(x,y);g.stroke()}
+    dot(x,y,core?cols[1]:cols[0],d===day?2.2:1.6,al);scr.push([x,y]);hits.push({x,y,d,v});
+   });
+  }};
+  draw(A,["#7c5cff","#f0abfc"],40);
+  if(B)draw(B,["#0ea5e9","#5eead4"],24);
+  for(let d=step;d<=Math.min(H,built);d+=step){
+   const q=A.paths.map(p=>p[d]).sort((a,b)=>a-b);
+   for(const v of[q[20],q[1979]])if(Math.abs(v)<=max){const[x,y]=P(v,d,0);dot(x,y,"#ff4d6d",1.5,.8)}
+  }
+  const wave=burst?(t-burst)/1000*H*.8:99;
+  for(const k of marks()){const v=Math.log(k.p/A.last);if(Math.abs(v)>max)continue;
+   for(let d=step;d<=H;d+=step){const pop=Math.max(0,1-Math.abs(wave-d)/3),[x,y]=P(v,d,hi(A,v,d)+pop*30);dot(x,y,k.col,2.5+pop*5,d<=wave?1:.15);hits.push({x,y,d,v,k})}}
+  g.globalCompositeOperation="source-over";g.globalAlpha=1;g.fillStyle="#b9c6ff";g.textAlign="center";
+  for(const d of[1,Math.round(H/2),H]){const[x,y]=P(-max,d,0);g.fillText("Tag "+d,Math.max(22,x-14),y+12)}
+  if(earn&&earn.d<=H){const[x,y]=P(0,earn.d,hi(A,0,earn.d)+22);dot(x,y,"#fbbf24",4,1);g.fillText("Quartalszahlen",x,y-10)}
+  news.forEach((n,i)=>{const x=(i+1)*w/(news.length+1),y=22+Math.sin(t/600+i)*7;dot(x,y,"#fbbf24",4,1);hits.push({x,y,n})});
+  g.globalAlpha=1;g.textAlign="left";
+ }
+ if(!calm)yaw2+=.0015;
+ requestAnimationFrame(cloud);
+}
+function card(e){
+ const c=Q("cloud"),b=c.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,el=Q("card");
+ const n=hits.map(o=>[Math.hypot(o.x-x,o.y-y)-(o.k||o.n?6:0),o]).sort((a,b)=>a[0]-b[0])[0];
+ if(!n||n[0]>20){el.hidden=true;return}
+ const o=n[1];el.replaceChildren();beep();
+ if(o.n){const a=document.createElement("a");a.href=/^https?:/.test(o.n.url)?o.n.url:"#";a.target="_blank";a.rel="noopener";a.textContent="Quelle öffnen: "+o.n.source;el.append(o.n.headline,document.createElement("br"),a)}
+ else{Q("day").value=o.d;
+  const price=o.k?o.k.p:A.last*Math.exp(o.v),p=reach(A,price,o.d);
+  el.textContent="Tag "+o.d+" · "+(o.k?o.k.n+" ":"")+fmt(price)+"\nBis dahin erreicht: "+Math.round(p)+" %"}
+ el.style.left=Math.max(4,Math.min(x-90,c.clientWidth-190))+"px";el.style.top=c.offsetTop+Math.min(y+14,c.clientHeight-90)+"px";el.hidden=false;
+}
+(()=>{
+ const c=Q("cloud"),f=new Map();let moved=0,gap=0;
+ c.onpointerdown=e=>{f.set(e.pointerId,[e.clientX,e.clientY]);moved=f.size>1?99:0;gap=0};
+ c.onpointermove=e=>{const p=f.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0];f.set(e.pointerId,[e.clientX,e.clientY]);
+  if(f.size===2){const[a,b]=[...f.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)zoom=Math.max(.6,Math.min(2.5,zoom*d/gap));gap=d}
+  else{yaw2+=dx*.012;moved+=Math.abs(dx)}};
+ c.onpointerup=e=>{f.delete(e.pointerId);if(moved<6)card(e)};
+ c.onpointercancel=e=>f.delete(e.pointerId);
+ let wait;for(const id of["target","target2","loss","buy"])Q(id).oninput=()=>{clearTimeout(wait);wait=setTimeout(goal,700)};
+ Q("hor").onchange=e=>{H=+e.target.value;Q("day").max=H;Q("day").value=H;simulate()};
+ Q("win").onchange=e=>{WIN=+e.target.value;simulate()};
+ Q("trend").onchange=Q("anl").onchange=()=>simulate();
+ for(const x of stocks)Q("cmp").add(new Option("Vergleich: "+x.n,x.s));
+ Q("cmp").onchange=async e=>{cmp=stocks.find(x=>x.s===e.target.value)||null;if(cmp)await history(cmp);simulate()};
+ Q("fs").onclick=()=>{const on=Q("wolke").classList.toggle("full");Q("fs").textContent=on?"Schließen":"Vollbild"};
+})();
 const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
 let yaw1=0,yaw2=-.6,dots=[];
 function proj(x,y,z,yaw,tilt,cx,cy){const c=Math.cos(yaw),n=Math.sin(yaw),X=x*c-z*n,Z=x*n+z*c,a=tilt*Math.PI/180;return[cx+X,cy+Z*Math.sin(a)-y*Math.cos(a)]}
-let burst=null;
-function goal(){
- const t=parseFloat($("target").value),w=$("cloud").clientWidth,h=$("cloud").clientHeight;
- burst=null;
- if(!paths||!(t>0)){$("goal").textContent="";return}
- const v=Math.log(t/sel.days[sel.days.length-1].p),up=v>=0,hit=y=>up?y>=v:y<=v;
- const first=paths.map(p=>p.findIndex((y,i)=>i>0&&hit(y)));
- const days=Array.from({length:21},(_,i)=>({d:i+1,p:first.filter(f=>f>0&&f<=i+1).length/30,end:paths.filter(p=>hit(p[i+1])).length/30}));
- const dots=days.flatMap(day=>Array.from({length:1+Math.round(day.p/5)},(_,k)=>({day,main:k===0,dx:k?(Math.random()-.5)*12:0,dy:k?(Math.random()-.5)*12:0,x0:Math.random()*w,y0:Math.random()*h,ph:Math.random()*6.3})));
- burst={start:null,v,t,up,dots,pick:null};
- $("goal").textContent="Tippe auf einen lila Punkt.";
-}
-function sparks(g,t,P,height,max){
- if(!burst)return;
- if(burst.start===null)burst.start=t||0;
- const time=calm?9:((t||0)-burst.start)/1000,k=Math.max(0,Math.min(1,(time-.8)/1.3)),e=k*k*(3-2*k);
- const v=Math.max(-max,Math.min(max,burst.v));
- g.fillStyle="#c084fc";g.shadowColor="#a855f7";g.shadowBlur=8;
- for(const o of burst.dots){
-  const[X,Y]=P(o.day.d,v,height(o.day.d,v));
-  o.x=o.x0+(X+o.dx-o.x0)*e;o.y=o.y0+(Y+o.dy-o.y0)*e;
-  g.globalAlpha=calm?1:(.3+.7*Math.min(1,o.day.p/50+(k<1?1:0)))*(.75+.25*Math.sin(time*(k<1?14:3)+o.ph));
-  g.beginPath();g.arc(o.x,o.y,o.main?2.5+o.day.p/30:1.5,0,7);g.fill();
-  if(o.main&&o.day===burst.pick){g.globalAlpha=1;g.strokeStyle="#fff";g.lineWidth=1.5;g.beginPath();g.arc(o.x,o.y,9,0,7);g.stroke()}
- }
- g.globalAlpha=1;g.shadowBlur=0;
-}
-function pick(e){
- if(!burst)return;
- const n=burst.dots.map(o=>[Math.hypot(o.x-e.offsetX,o.y-e.offsetY),o.day]).sort((a,b)=>a[0]-b[0])[0];
- if(!n||n[0]>28)return;
- const day=burst.pick=n[1];$("day").value=day.d;
- $("goal").textContent="Tag "+day.d+": "+fmt(burst.t)+" bis dahin erreicht ca. "+Math.round(day.p)+" %, an diesem Tag "+(burst.up?"darüber":"darunter")+" ca. "+Math.round(day.end)+" %";
-}
-function cloud(t){
- const{g,w,h}=ctx("cloud");
- if(paths){
-  const tilt=+$("tilt2").value,day=+$("day").value,max=sig*Math.sqrt(21)*2.6,S=Math.min(w,h*1.3)*.34;
-  const height=(d,v)=>Math.exp(-v*v/(2*sig*sig*d))/Math.sqrt(1+d/3)*S*1.3;
-  const P=(d,v,up)=>proj((v/max)*S*1.25,up,(d/21-.5)*S*1.7,yaw2,tilt,w/2,h*.68);
-  g.globalCompositeOperation="lighter";
-  for(let d=1;d<=21;d++){
-   for(const side of[-1,1]){
-    const pts=Array.from({length:21},(_,i)=>{const v=side*max*i/20;return P(d,v,height(d,v))});
-    line(g,pts,(side>0?"rgba(61,220,151,":"rgba(255,107,125,")+(d===day?1:.28)+")",d===day?2.5:1);
-   }
-  }
-  const phase=calm?0:(t||0)/2200;
-  for(let i=0;i<500;i++){
-   const q=paths[i],d=1+(phase+i*.618)%1*20,a=Math.floor(d),v=Math.max(-max,Math.min(max,q[a]+(q[Math.min(21,a+1)]-q[a])*(d-a)));
-   g.fillStyle=v>0?"#3ddc97":"#ff6b7d";const p=P(d,v,height(d,v));g.fillRect(p[0],p[1],2,2);
-  }
-  g.globalCompositeOperation="source-over";
-  const last=sel.days[sel.days.length-1].p;
-  line(g,[P(0,0,0),P(21,0,0)],"#eaf2fb66",1);
-  const band=1.645*sig*Math.sqrt(day);
-  sparks(g,t,P,height,max);
-  $("cread").textContent="Tag "+day+": in ca. 90 % der Fälle zwischen "+fmt(last*Math.exp(-band))+" und "+fmt(last*Math.exp(band));
- }else $("cread").textContent="";
- requestAnimationFrame(cloud);
-}
 const change=(x,p)=>x.pc?(p/x.pc-1)*100:0;
 function orbit(t){
  const{g,w,h}=ctx("orbit"),cx=w/2,cy=h/2,R=Math.min(w,h*1.2)/2-30,tilt=+$("tilt1").value,time=calm?0:(t||0)/1000;
@@ -238,8 +298,6 @@ function drag(id,turn,tap){
  c.onpointercancel=c.onpointerleave=()=>{x0=null};
 }
 drag("orbit",d=>yaw1+=d,e=>{const n=dots.map(o=>[Math.hypot(o.X-e.offsetX,o.Y-e.offsetY),o.x]).sort((a,b)=>a[0]-b[0])[0];if(n&&n[0]<44){sel=n[1];cursor=null;$("target").value="";history(sel);full()}});
-drag("cloud",d=>yaw2+=d,pick);
-let wait;$("target").oninput=()=>{clearTimeout(wait);burst=null;$("goal").textContent="";wait=setTimeout(goal,700)};
 function ranges(){
  $("ranges").replaceChildren(...Object.keys(modes).map(m=>{const b=document.createElement("button");b.textContent=m;b.setAttribute("aria-pressed",m===mode);b.onclick=()=>{mode=m;cursor=null;ranges();chart()};return b}));
 }
