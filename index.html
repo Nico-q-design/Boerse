@@ -42,6 +42,7 @@ h1,h2{background:linear-gradient(90deg,#67e8f9,#c084fc,#f0abfc,#67e8f9);backgrou
 button{transition:transform .15s,box-shadow .3s}button:active{transform:scale(.94);box-shadow:0 0 26px #c084fc}
 @keyframes flow{to{background-position:300%}}@keyframes in{from{opacity:0;translate:0 24px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+#globe{height:380px;touch-action:pan-y}#filters button{padding:6px 4px;font-size:13px}#news3 h3{margin:8px 0 4px;color:#e9ddff}#news3 p{margin:4px 0}#news3 a{color:#67e8f9}
 </style>
 </head>
 <body>
@@ -55,6 +56,7 @@ button{transition:transform .15s,box-shadow .3s}button:active{transform:scale(.9
 <small id="status" role="status">Noch nicht verbunden.</small>
 <section><h2>Markt-Radar</h2><canvas id="orbit" aria-label="Markt-Radar"></canvas><input id="tilt1" type="range" min="15" max="90" value="55" aria-label="Neigung Radar"><div id="info"></div></section>
 <div id="list"></div>
+<section><h2>Weltlage</h2><div class="row" id="filters"></div><canvas id="globe" aria-label="Globus mit Ereignissen"></canvas><small id="maperr"></small><div id="news3"></div><small id="live3">Live-Meldungen starten nach „Verbinden“.</small></section>
 <section><h2 id="title"></h2><div id="ranges"></div><div id="read">Mit dem Finger über das Diagramm fahren.</div><canvas id="chart"></canvas></section>
 <section><h2>Indikatoren</h2><div id="tiles"></div></section>
 <section id="wolke"><h2>Wahrscheinlichkeitswolke</h2><button id="fs">Vollbild</button> <button id="rot" aria-pressed="false">Neigen</button> <button id="back3" hidden>Zurück zum Gebirge</button>
@@ -380,6 +382,93 @@ try{$("key").value=localStorage.getItem("fhKey")||"";$("key2").value=localStorag
  requestAnimationFrame(sky);
 })();
 ranges();full();requestAnimationFrame(cloud);requestAnimationFrame(orbit);
+</script>
+<script>
+(()=>{
+const LAND=[];
+(async()=>{try{
+ const{feature}=await import("https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/+esm");
+ const t=await(await fetch("https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/land-110m.json")).json();
+ const k=document.createElement("canvas");k.width=720;k.height=360;const q=k.getContext("2d");
+ const fc=feature(t,t.objects.land),polys=(fc.features||[fc]).flatMap(f=>f.geometry.type==="Polygon"?[f.geometry.coordinates]:f.geometry.coordinates);
+ for(const poly of polys){q.beginPath();for(const ring of poly){ring.forEach(([x,y],i)=>i?q.lineTo((x+180)*2,(90-y)*2):q.moveTo((x+180)*2,(90-y)*2));q.closePath()}q.fill("evenodd")}
+ const d=q.getImageData(0,0,720,360).data;
+ for(let la=-57;la<=81;la+=2.4){const st=2.4/Math.max(.2,Math.cos(la*Math.PI/180));for(let lo=-180;lo<180;lo+=st)if(d[(Math.floor((90-la)*2)*720+Math.floor((lo+180)*2))*4+3]>128)LAND.push(lo,la)}
+}catch(e){$("maperr").textContent="Kontinente konnten nicht geladen werden."}})();
+const firms={NVDA:[-122,37.4],MRVL:[-121.9,37.3],Anthropic:[-122.4,37.8],IREN:[151.2,-33.9],"Stora Enso":[25,60.2]};
+const col={K:"#ff4d6d",Z:"#67e8f9",L:"#fbbf24"};
+const ev=[
+["K","Straße von Hormus",56.3,26.6,"Schiffsverkehr 2026 um über 90 % eingebrochen.","Teure Energie und Fracht belasten Rechenzentren und Industrie.",["IREN","Stora Enso","NVDA"],"Shipping Telegraph, 24.12.2026","https://shippingtelegraph.com/shipping-reports/strait-of-hormuz-disruptions-what-to-watch-in-2027/"],
+["K","Ukraine",30.5,50.4,"Krieg mit Russland, schwere Angriffe auf Kyjiw Anfang Dezember.","Risiko für Energiepreise und Stimmung in Europa.",["Stora Enso"],"Wikipedia, Current Events","https://en.wikipedia.org/wiki/Portal:Current_events/December_2026"],
+["K","Libanon",35.5,33.5,"Formelle Waffenruhe seit April, Israel greift weiter an.","Vor allem allgemeine Marktnervosität.",[],"Wikipedia","https://en.wikipedia.org/wiki/2026_Lebanon_war"],
+["K","Jemen / Rotes Meer",43,14,"Kämpfe an der Küste, wichtiger Seeweg bleibt gefährdet.","Längere Lieferwege und höhere Frachtkosten.",["Stora Enso"],"WorldBrief","https://www.worldbrief.info/conflicts"],
+["K","Sudan",32.5,15.6,"Bürgerkrieg mit hoher Intensität.","Kein direkter Effekt auf deine Aktien erkennbar.",[],"DefenseMatrixLab","https://www.defensematrixlab.com/en/active-conflicts"],
+["K","Myanmar",96,21,"Bürgerkrieg mit hoher Intensität.","Kein direkter Effekt auf deine Aktien erkennbar.",[],"DefenseMatrixLab","https://www.defensematrixlab.com/en/active-conflicts"],
+["K","Sahel (Mali)",-2,17,"Dschihadistische Gewalt, Lage verschärft sich.","Kein direkter Effekt auf deine Aktien erkennbar.",[],"DefenseMatrixLab","https://www.defensematrixlab.com/en/active-conflicts"],
+["Z","US-Notenbank Fed",-77,38.9,"Leitzins 4,00–4,25 %. Nächster Entscheid: 27.01.2027.","Höhere Zinsen belasten oft Wachstumsaktien und bewegen EUR/USD.",["NVDA","MRVL","IREN","Anthropic"],"TitanFX Research","https://research.titanfx.com/column/what-is-fomc"],
+["Z","Europäische Zentralbank",8.7,50.1,"Nächster Zinsentscheid: 04.02.2027.","Wirkt auf den Euro und europäische Aktien.",["Stora Enso"],"YX Insights","https://www.yxinsights.com/p/ecb-meeting-dates-2027"],
+["L","Helium aus Katar",51.5,25.3,"Katar liefert rund 20 % des Heliums, das die Chipfertigung braucht.","Engpässe könnten die Chipproduktion bremsen.",["NVDA","MRVL"],"Council on Foreign Relations (Analyse von 2026)","https://www.cfr.org/reports/conflict-driven-chokepoint-disruptions"],
+["L","US-Chip-Exportregeln",-97,32,"Washington rückt strengeren Chip-Exportkontrollen näher.","Kann Umsätze von Chipfirmen begrenzen.",["NVDA","MRVL"],"Kaohoon International, 22.12.2026","https://www.kaohooninternational.com/markets/596993"]];
+const words={"Straße von Hormus":/hormuz|iran/i,"Ukraine":/ukrain|kyiv|russia/i,"Libanon":/leban|hezbollah/i,"Jemen / Rotes Meer":/yemen|houthi|red sea/i,"Sudan":/\bsudan/i,"Myanmar":/myanmar/i,"Sahel (Mali)":/\bmali\b|sahel|burkina/i,"US-Notenbank Fed":/\bfed\b|federal reserve|fomc/i,"Europäische Zentralbank":/\becb\b|european central bank|lagarde/i,"Helium aus Katar":/helium|qatar/i,"US-Chip-Exportregeln":/(chip|semiconductor).*(export|curb|restrict|tariff|ban)|(export|curb|restrict).*(chip|semiconductor)/i};
+const feed=new Map();let last=0,note="Live-Meldungen starten nach „Verbinden“.";
+const matches=e=>[...feed.values()].filter(n=>words[e[1]].test(n.headline)).sort((a,b)=>b.datetime-a.datetime).slice(0,3);
+const fresh=e=>matches(e).some(n=>Date.now()/1000-n.datetime<86400);
+const next=list=>{const d=list.find(x=>Date.parse(x+"T23:59:59")>=Date.now());return d?d.split("-").reverse().join("."):"noch nicht eingetragen"};
+const rates={"US-Notenbank Fed":["2027-01-27","2027-03-17","2027-04-28","2027-06-09","2027-07-28","2027-09-15","2027-10-27","2027-12-08"],"Europäische Zentralbank":["2027-02-04","2027-03-18","2027-04-29","2027-06-10","2027-07-22","2027-09-09","2027-10-28","2027-12-16"]};
+async function refresh(){
+ if(!key||Date.now()-last<3e5)return;
+ last=Date.now();
+ try{
+  const r=await fetch("https://finnhub.io/api/v1/news?category=general&token="+encodeURIComponent(key));
+  if(!r.ok)throw 0;
+  for(const n of await r.json())feed.set(n.id,n);
+  note="Meldungen aktualisiert: "+new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})+" Uhr";
+  show(pick,true);
+ }catch(e){note="Meldungen gerade nicht abrufbar, neuer Versuch folgt.";last=Date.now()-24e4}
+ $("live3").textContent=note;
+}
+setInterval(refresh,5000);
+let yaw=-.4,pick=ev[0],filter="",marks=[],goal=null,x0=null,moved=0;
+const c=$("globe"),still=matchMedia("(prefers-reduced-motion: reduce)").matches,rad=Math.PI/180;
+function show(e,keep){
+ pick=e;if(!keep)goal=-e[2]*rad;const p=$("news3");p.replaceChildren();
+ const add=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;p.append(n);return n};
+ add("h3",e[1]);
+ const hits3=matches(e);
+ if(hits3.length){add("p","Neueste Meldungen:");for(const n of hits3){const l=add("a",new Date(n.datetime*1000).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"})+" · "+n.source+": "+n.headline);l.href=/^https?:/.test(n.url)?n.url:"#";l.target="_blank";l.rel="noopener";l.style.display="block";l.style.margin="6px 0"}}
+ else add("p","Keine neue Meldung dazu im aktuellen Feed.");
+ add("p","Hintergrund (Stand 25.12.): "+(rates[e[1]]?"Nächster Zinsentscheid: "+next(rates[e[1]])+".":e[4]));add("p","Einschätzung: "+e[5]);
+ if(e[6].length)add("p","Betroffen: "+e[6].join(" · "));
+ const a=add("a","Quelle: "+e[7]);a.href=e[8];a.target="_blank";a.rel="noopener";
+}
+function draw(t){
+ t=t||0;const{g,w,h}=ctx("globe"),R=Math.min(w,h)*.42,cx=w/2,cy=h/2,tl=22*rad;
+ if(x0===null){if(goal!==null){const d=Math.atan2(Math.sin(goal-yaw),Math.cos(goal-yaw));yaw+=d*.07;if(Math.abs(d)<.02)goal=null}else if(!still)yaw+=.0012}
+ const P=(lo,la,up=1)=>{const a=lo*rad+yaw,b=la*rad,x=Math.cos(b)*Math.sin(a),y=Math.sin(b),z=Math.cos(b)*Math.cos(a);return[cx+x*R*up,cy-(y*Math.cos(tl)-z*Math.sin(tl))*R*up,z*Math.cos(tl)+y*Math.sin(tl)]};
+ const at=g.createRadialGradient(cx,cy,R*.7,cx,cy,R*1.3);at.addColorStop(0,"#1e1b4bcc");at.addColorStop(.6,"#6366f144");at.addColorStop(1,"#6366f100");g.fillStyle=at;g.beginPath();g.arc(cx,cy,R*1.3,0,7);g.fill();
+ g.fillStyle="#7dd3fc";for(let i=0;i<LAND.length;i+=2){const[x,y,z]=P(LAND[i],LAND[i+1]);if(z>0){g.globalAlpha=.25+z*.75;g.fillRect(x,y,1.3+z,1.3+z)}}
+ g.globalAlpha=.25;g.strokeStyle="#6366f1";g.lineWidth=1;
+ for(let a=-60;a<=60;a+=30){const pts=[];for(let o=-180;o<=180;o+=6){const q=P(o,a);if(q[2]>0)pts.push([q[0],q[1]])}if(pts.length>1)line(g,pts,"#6366f1",1)}
+ g.globalAlpha=1;g.globalCompositeOperation="lighter";
+ for(let k=0;k<2;k++){g.strokeStyle="#a78bfa55";g.beginPath();g.ellipse(cx,cy,R*1.18,R*(.28+k*.12),k?-.5:.35,0,7);g.stroke()}
+ for(const name of pick[6]){const f=firms[name],pts=[];
+  for(let i=0;i<=30;i++){const s=i/30;let dl=((f[0]-pick[2]+540)%360)-180;const q=P(pick[2]+dl*s,pick[3]+(f[1]-pick[3])*s,1+Math.sin(s*Math.PI)*.25);pts.push(q)}
+  line(g,pts.map(q=>[q[0],q[1]]),col[pick[0]]+"88",1.5);
+  const q=pts[Math.floor((still?1:t/1800%1)*30)];g.drawImage(ball(col[pick[0]]),q[0]-9,q[1]-9,18,18);
+  const end=pts[30];if(end[2]>0){g.fillStyle="#fff";g.font="11px system-ui";g.fillText(name,end[0]+5,end[1]+(name==="MRVL"?12:name==="Anthropic"?-10:2))}}
+ marks=[];
+ ev.forEach((e,i)=>{if(filter&&e[0]!==filter)return;const[x,y,z]=P(e[2],e[3],1.02);if(z<0)return;const on=e===pick,s=(on?13:8)+(fresh(e)?4:0),beat=still?.5:(t/1400+i*.13)%1;
+  g.drawImage(ball(col[e[0]]),x-s,y-s,s*2,s*2);g.globalAlpha=1-beat;g.strokeStyle=col[e[0]];g.beginPath();g.arc(x,y,4+beat*(on?26:14),0,7);g.stroke();g.globalAlpha=1;marks.push({x,y,e})});
+ g.globalCompositeOperation="source-over";requestAnimationFrame(draw);
+}
+c.onpointerdown=e=>{x0=e.clientX;moved=0;goal=null};
+c.onpointermove=e=>{if(x0!==null){yaw+=(e.clientX-x0)*.01;moved+=Math.abs(e.clientX-x0);x0=e.clientX}};
+c.onpointerup=e=>{if(x0!==null&&moved<8){const n=marks.map(m=>[Math.hypot(m.x-e.offsetX,m.y-e.offsetY),m.e]).sort((a,b)=>a[0]-b[0])[0];if(n&&n[0]<30)show(n[1])}x0=null};
+c.onpointercancel=c.onpointerleave=()=>{x0=null};
+for(const[k,n]of[["","Alle"],["K","Konflikte"],["Z","Zinsen"],["L","Lieferketten"]]){const b=document.createElement("button");b.textContent=n;b.setAttribute("aria-pressed",k===filter);
+ b.onclick=()=>{filter=k;[...$("filters").children].forEach(x=>x.setAttribute("aria-pressed",x===b));const f=ev.find(e=>!k||e[0]===k);show(f)};$("filters").append(b)}
+show(ev[0]);requestAnimationFrame(draw);
+})();
 </script>
 </body>
 </html>
