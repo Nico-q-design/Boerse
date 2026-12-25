@@ -33,7 +33,7 @@ body,h1,h2{font-family:system-ui,sans-serif}body{background:#000}
 #wolke.full{position:fixed;inset:0;z-index:9;margin:0;overflow:auto;padding-top:calc(12px + env(safe-area-inset-top))}
 .row{display:flex;gap:6px}.row>*{flex:1;min-width:0}select{font:inherit;background:#0b0b16;color:var(--ink);border:1px solid #7c5cff80;border-radius:8px;padding:6px}
 label input{width:auto}#odds{white-space:pre-line;color:#d3b4ff}#wolke{position:relative}
-#card{position:absolute;width:180px;padding:8px;background:#12082af2;border:1px solid #c084fc;border-radius:8px;white-space:pre-line;font-size:13px;box-shadow:0 0 18px #a855f7}#card a{color:#67e8f9}
+#card{margin:8px 0;padding:8px;background:#12082af2;border:1px solid #c084fc;border-radius:8px;white-space:pre-line;font-size:13px;box-shadow:0 0 18px #a855f7}#card a{color:#67e8f9}
 </style>
 </head>
 <body>
@@ -48,9 +48,9 @@ label input{width:auto}#odds{white-space:pre-line;color:#d3b4ff}#wolke{position:
 <div id="list"></div>
 <section><h2 id="title"></h2><div id="ranges"></div><div id="read">Mit dem Finger über das Diagramm fahren.</div><canvas id="chart"></canvas></section>
 <section><h2>Indikatoren</h2><div id="tiles"></div></section>
-<section id="wolke"><h2>Wahrscheinlichkeitswolke</h2><button id="fs">Vollbild</button>
+<section id="wolke"><h2>Wahrscheinlichkeitswolke</h2><button id="fs">Vollbild</button> <button id="rot" aria-pressed="false">Neigen</button> <button id="back3" hidden>Zurück zum Gebirge</button>
 <div class="row"><select id="hor" aria-label="Zeitraum"><option value="5">1 Woche</option><option value="21" selected>1 Monat</option><option value="63">3 Monate</option></select><select id="win" aria-label="Berechnung aus"><option value="21">Basis: 1 Monat</option><option value="63" selected>Basis: 3 Monate</option><option value="251">Basis: 1 Jahr</option></select><select id="cmp" aria-label="Vergleich"><option value="">Kein Vergleich</option></select></div>
-<canvas id="cloud"></canvas><div id="card" hidden></div><input id="day" type="range" min="1" max="21" value="21" aria-label="Tag">
+<canvas id="cloud"></canvas><input id="day" type="range" min="1" max="21" value="21" aria-label="Tag"><div id="card" hidden></div>
 <div class="row"><input id="target" type="number" step="any" placeholder="Ziel 1"><input id="target2" type="number" step="any" placeholder="Ziel 2"></div>
 <div class="row"><input id="loss" type="number" step="any" placeholder="Verlustgrenze"><input id="buy" type="number" step="any" placeholder="Kaufpreis"></div>
 <label><input id="trend" type="checkbox" checked> Trend</label> <label><input id="anl" type="checkbox" checked> Analysten</label>
@@ -143,12 +143,12 @@ function tiles(){
 }
 let H=21,WIN=63,cmp=null,zoom=1,burst=null,news=[],an=null,earn=null,extra="",born=null,old=[],scr=[],hits=[],audio;
 const Q=id=>$(id),num=id=>{const v=parseFloat(Q(id).value);return v>0?v:null};
-function model(x,win,n){
+function model(x,win,n,tr=Q("trend").checked,an_=Q("anl").checked){
  const c=(x.days||[]).map(d=>d.p);if(c.length<11)return null;
  const s=c.slice(-win-1),r=s.slice(1).map((v,i)=>Math.log(v/s[i])),m=r.reduce((a,b)=>a+b)/r.length;
  const sd=Math.sqrt(r.reduce((a,b)=>a+(b-m)**2,0)/(r.length-1));
- let mu=Q("trend").checked?m*.25:0;
- if(Q("anl").checked&&x===sel&&an)mu+=an.score*.05/252;
+ let mu=tr?m*.25:0;
+ if(an_&&x===sel&&an)mu+=an.score*.05/252;
  let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
  const paths=Array.from({length:n},()=>{let v=0;const p=[0];for(let i=0;i<H;i++){v+=mu+sd*Math.sqrt(-2*Math.log(rnd()))*Math.cos(6.283*rnd());p.push(v)}return p});
  return{paths,sd,mu,last:c[c.length-1],c};
@@ -157,7 +157,7 @@ const reach=(m,price,d)=>{const v=Math.log(price/m.last),up=v>=0;return 100*m.pa
 const marks=()=>[["target","Ziel 1","#f0abfc"],["target2","Ziel 2","#67e8f9"],["loss","Verlustgrenze","#ff4d6d"],["buy","Kaufpreis","#ffffff"]].map(([id,n,col])=>({id,n,col,p:num(id)})).filter(k=>k.p);
 let A=null,B=null;
 function simulate(){
- old=scr;born=null;
+ old=scr;born=null;sel3=null;tower=false;Q("back3").hidden=true;Q("card").hidden=true;
  A=model(sel,WIN,2000);B=cmp&&cmp!==sel?model(cmp,WIN,800):null;
  if(key&&sel.s!==extra){extra=sel.s;load(sel)}
  summary();
@@ -194,66 +194,96 @@ async function load(x){
  A=model(sel,WIN,2000);summary();
 }
 function goal(){burst=performance.now();summary()}
-function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator(),v=audio.createGain();o.frequency.value=880;v.gain.setValueAtTime(.08,audio.currentTime);v.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.15);o.connect(v).connect(audio.destination);o.start();o.stop(audio.currentTime+.15)}catch(e){}}
+let pitch=34,sel3=null,tower=false,rot=false;
+const balls={};
+function ball(col){
+ if(balls[col])return balls[col];
+ const c=document.createElement("canvas");c.width=c.height=64;const g=c.getContext("2d");
+ const r=g.createRadialGradient(26,24,1,32,32,32);
+ r.addColorStop(0,"#fff");r.addColorStop(.18,col);r.addColorStop(.42,col+"cc");r.addColorStop(.6,col+"33");r.addColorStop(1,col+"00");
+ g.fillStyle=r;g.fillRect(0,0,64,64);return balls[col]=c;
+}
+function beep(p){try{audio=audio||new AudioContext();const o=audio.createOscillator(),v=audio.createGain();o.frequency.value=260+p*9;v.gain.setValueAtTime(.08,audio.currentTime);v.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.2);o.connect(v).connect(audio.destination);o.start();o.stop(audio.currentTime+.2)}catch(e){}}
 function cloud(t){
  t=t||0;const{g,w,h}=ctx("cloud");scr=[];hits=[];
  if(born===null)born=t;
  const age=calm?99:(t-born)/1000;
- if(age<.8&&old.length){g.fillStyle="#a855f7";g.globalAlpha=1-age/.8;for(const[x,y]of old)g.fillRect(x+(x-w/2)*age*1.5,y+(y-h/2)*age*1.5,2,2);g.globalAlpha=1;scr=old}
+ if(age<.8&&old.length){g.globalAlpha=1-age/.8;for(const[x,y]of old)g.drawImage(ball("#a855f7"),x+(x-w/2)*age*1.5-4,y+(y-h/2)*age*1.5-4,8,8);g.globalAlpha=1;scr=old}
  else if(A){
-  const max=A.sd*Math.sqrt(H)*2.6,S=Math.min(w,h)*.42*zoom,day=Math.min(H,+Q("day").value),built=(age-.8)*H/2.5;
-  const P=(v,d,up)=>proj(v/max*S,up,(d/H-.5)*S*1.9,yaw2,38,w/2,h*.6);
-  const hi=(m,v,d)=>Math.exp(-((v-m.mu*d)**2)/(2*m.sd*m.sd*d))/Math.sqrt(1+d*3/H)*S*.9;
-  const dot=(x,y,col,size,al)=>{g.fillStyle=col;g.globalAlpha=al*.22;g.beginPath();g.arc(x,y,size*3,0,7);g.fill();g.globalAlpha=al;g.beginPath();g.arc(x,y,size,0,7);g.fill()};
-  g.globalCompositeOperation="lighter";
-  const step=Math.max(1,Math.round(H/21));
-  const draw=(m,cols,cnt)=>{for(let d=step;d<=Math.min(H,built);d+=step){
-   const q=m.paths.slice(0,cnt).map(p=>p[d]).sort((a,b)=>a-b);
-   q.forEach((v,i)=>{
-    if(Math.abs(v)>max)return;
-    const s=calm?0:t/700+i*1.7+d,v2=v+Math.sin(s)*max*.015,[x,y]=P(v2,d,hi(m,v,d)+Math.cos(s*1.3)*4),core=i>cnt*.25&&i<cnt*.75,al=d===day?1:.6;
-    if(!calm){const[px,py]=P(v+Math.sin(s-.6)*max*.015,d,hi(m,v,d)+Math.cos((s-.6)*1.3)*4);g.globalAlpha=al*.35;g.strokeStyle=cols[0];g.beginPath();g.moveTo(px,py);g.lineTo(x,y);g.stroke()}
-    dot(x,y,core?cols[1]:cols[0],d===day?2.2:1.6,al);scr.push([x,y]);hits.push({x,y,d,v});
+  const max=A.sd*Math.sqrt(H)*2.6,S=Math.min(w,h)*.4*zoom,day=Math.min(H,+Q("day").value),built=(age-.8)*H/2.5,items=[];
+  const P=(x,y,z)=>{const c=Math.cos(yaw2),n=Math.sin(yaw2),X=x*c-z*n,Z=x*n+z*c,a=pitch*Math.PI/180,Y=y*Math.cos(a)-Z*Math.sin(a),D=Z*Math.cos(a)+y*Math.sin(a),f=S*4/Math.max(S,S*4-D);return[w/2+X*f,h*.55-Y*f,f,D]};
+  const put=(x,y,z,col,size,al,hit,floor)=>{const[px,py,f,D]=P(x,y,z),r=size*f*f;if(floor!==undefined){const s=P(x,floor,z);items.push([s[0],s[1],r*.7,"#4338ca",.12,D-9e4])}items.push([px,py,r*(f<.9?1.35:1),col,al*(f<.9?f*.75:1),D]);scr.push([px,py]);if(hit)hits.push({x:px,y:py,...hit})};
+  const wob=(i,k)=>calm?0:Math.sin(t/1100+i*1.7+k)*S*.018;
+  if(tower){
+   const q=A.paths.map(p=>p[day]).sort((a,b)=>a-b),lo=q[10],hi=q[q.length-11],width=(hi-lo)/9,bins=Array.from({length:9},(_,i)=>({a:lo+i*width,b:lo+(i+1)*width}));
+   for(const b of bins)b.p=100*q.filter(v=>v>=b.a&&v<b.b).length/q.length;
+   bins.sort((a,b)=>b.p-a.p);
+   const goalv=Math.log(num("target")/A.last),up=goalv>=0,time=calm?9:(t-burst)/1000;
+   let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+   bins.forEach((b,k)=>{
+    const n=k===0?110:Math.max(3,Math.round(b.p*5)),spread=S*(.08+k*k*.017),y=S*.9-k*S*.23;
+    for(let i=0;i<n;i++){
+     const an=rnd()*6.283,rr=Math.sqrt(rnd())*spread,v=b.a+rnd()*width,gold=up?v>=goalv:v<=goalv;
+     const e=Math.max(0,Math.min(1,time*1.4-k*.12-rnd()*.5)),fall=(1-e*e)*S*3;
+     put(Math.cos(an)*rr+wob(i,k),y+(rnd()-.5)*S*.12+fall,Math.sin(an)*rr,gold?"#fbbf24":k<2?"#e9ddff":"#7c6cf0",k===0?5:3.5,e,{d:day,v,bin:b,rank:k});
+    }
+    if(k===0)put(0,y,0,goalv>=b.a&&goalv<b.b?"#fbbf24":"#ffffff",22,Math.min(1,time),{d:day,v:(b.a+b.b)/2,bin:b,rank:k});
    });
-  }};
-  draw(A,["#7c5cff","#f0abfc"],40);
-  if(B)draw(B,["#0ea5e9","#5eead4"],24);
-  for(let d=step;d<=Math.min(H,built);d+=step){
-   const q=A.paths.map(p=>p[d]).sort((a,b)=>a-b);
-   for(const v of[q[20],q[1979]])if(Math.abs(v)<=max){const[x,y]=P(v,d,0);dot(x,y,"#ff4d6d",1.5,.8)}
+  }else{
+   const hi=(v,d)=>Math.exp(-((v-A.mu*d)**2)/(2*A.sd*A.sd*d))/Math.sqrt(1+d*3/H)*S*1.1-S*.45,step=Math.max(1,Math.round(H/21));
+   for(let d=step;d<=Math.min(H,built);d+=step){
+    const q=A.paths.slice(0,80).map(p=>p[d]).sort((a,b)=>a-b),z=(d/H-.5)*S*1.9;
+    q.forEach((v,i)=>{if(Math.abs(v)>max)return;const r=Math.abs(i-39.5)/40;
+     put(v/max*S+wob(i,d),hi(v,d)+wob(i,d+2),z,r<.22?"#ffffff":r<.6?"#c084fc":"#4f6bff",d===day?4.6:3.2,d===day?1:.7,{d,v,i},-S*.62)});
+    if(B)B.paths.slice(0,24).forEach((p,i)=>{if(Math.abs(p[d])<=max)put(p[d]/max*S+wob(i,d),hi(p[d],d)*.8,z,"#2dd4bf",2.6,.6)});
+   }
+   for(const k of marks()){const v=Math.log(k.p/A.last);if(Math.abs(v)<=max)for(let d=step;d<=H;d+=step)put(v/max*S,hi(v,d),(d/H-.5)*S*1.9,k.id==="target"?"#fbbf24":k.col,3.5,1,{d,v,k})}
+   if(earn&&earn.d<=H)put(0,hi(0,earn.d)+S*.25,(earn.d/H-.5)*S*1.9,"#22d3ee",8,1);
   }
-  const wave=burst?(t-burst)/1000*H*.8:99;
-  for(const k of marks()){const v=Math.log(k.p/A.last);if(Math.abs(v)>max)continue;
-   for(let d=step;d<=H;d+=step){const pop=Math.max(0,1-Math.abs(wave-d)/3),[x,y]=P(v,d,hi(A,v,d)+pop*30);dot(x,y,k.col,2.5+pop*5,d<=wave?1:.15);hits.push({x,y,d,v,k})}}
-  g.globalCompositeOperation="source-over";g.globalAlpha=1;g.fillStyle="#b9c6ff";g.textAlign="center";
-  for(const d of[1,Math.round(H/2),H]){const[x,y]=P(-max,d,0);g.fillText("Tag "+d,Math.max(22,x-14),y+12)}
-  if(earn&&earn.d<=H){const[x,y]=P(0,earn.d,hi(A,0,earn.d)+22);dot(x,y,"#fbbf24",4,1);g.fillText("Quartalszahlen",x,y-10)}
-  news.forEach((n,i)=>{const x=(i+1)*w/(news.length+1),y=22+Math.sin(t/600+i)*7;dot(x,y,"#fbbf24",4,1);hits.push({x,y,n})});
-  g.globalAlpha=1;g.textAlign="left";
+  items.sort((a,b)=>a[5]-b[5]);
+  g.globalCompositeOperation="lighter";
+  if(sel3&&!tower){const line3=hits.filter(o=>o.i===sel3.i&&!o.k).sort((a,b)=>a.d-b.d);line(g,line3.map(o=>[o.x,o.y]),"#e9ddff99",1.5)}
+  for(const[x,y,r,col,al]of items){g.globalAlpha=Math.max(0,Math.min(1,al));g.drawImage(ball(col),x-r*2,y-r*2,r*4,r*4)}
+  if(sel3){const o=hits.find(o=>o.d===sel3.d&&o.i===sel3.i&&o.k?.id===sel3.kid&&o.v===sel3.v);if(o){g.globalAlpha=1;g.drawImage(ball("#e9ddff"),o.x-30,o.y-30,60,60)}}
+  news.forEach((n,i)=>{const x=(i+1)*w/(news.length+1),y=20;g.globalAlpha=1;g.drawImage(ball("#facc15"),x-10,y-10,20,20);hits.push({x,y,n})});
+  g.globalCompositeOperation="source-over";g.globalAlpha=1;
  }
- if(!calm)yaw2+=.0015;
  requestAnimationFrame(cloud);
 }
 function card(e){
- const c=Q("cloud"),b=c.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,el=Q("card");
- const n=hits.map(o=>[Math.hypot(o.x-x,o.y-y)-(o.k||o.n?6:0),o]).sort((a,b)=>a[0]-b[0])[0];
- if(!n||n[0]>20){el.hidden=true;return}
- const o=n[1];el.replaceChildren();beep();
- if(o.n){const a=document.createElement("a");a.href=/^https?:/.test(o.n.url)?o.n.url:"#";a.target="_blank";a.rel="noopener";a.textContent="Quelle öffnen: "+o.n.source;el.append(o.n.headline,document.createElement("br"),a)}
- else{Q("day").value=o.d;
-  const price=o.k?o.k.p:A.last*Math.exp(o.v),p=reach(A,price,o.d);
-  el.textContent="Tag "+o.d+" · "+(o.k?o.k.n+" ":"")+fmt(price)+"\nBis dahin erreicht: "+Math.round(p)+" %"}
- el.style.left=Math.max(4,Math.min(x-90,c.clientWidth-190))+"px";el.style.top=c.offsetTop+Math.min(y+14,c.clientHeight-90)+"px";el.hidden=false;
+ const b=Q("cloud").getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,el=Q("card");
+ const n=hits.map(o=>[Math.hypot(o.x-x,o.y-y),o]).sort((a,b)=>a[0]-b[0])[0];
+ if(!n||n[0]>22){el.hidden=true;sel3=null;return}
+ const o=n[1];el.hidden=false;el.replaceChildren();
+ if(o.n){const a=document.createElement("a");a.href=/^https?:/.test(o.n.url)?o.n.url:"#";a.target="_blank";a.rel="noopener";a.textContent="Quelle öffnen: "+o.n.source;el.append(o.n.headline+"\n",a,"\nFließt nicht in die Prozentzahl ein.");beep(50);return}
+ sel3={d:o.d,i:o.i,v:o.v,kid:o.k?.id};
+ const price=o.k?o.k.p:A.last*Math.exp(o.v);
+ const run=(tr,an_)=>reach(model(sel,WIN,1500,tr,an_),price,o.d);
+ const base=run(false,false),withT=run(Q("trend").checked,false),all=run(Q("trend").checked,Q("anl").checked);
+ const pp=v=>(v>=0?"+":"")+v.toFixed(1).replace(".",",")+" Punkte";
+ beep(all);
+ el.textContent="Tag "+o.d+" · "+fmt(price)+"\nBis dahin erreicht: "+Math.round(all)+" %"
+  +(o.bin?"\nDein Ziel "+fmt(num("target"))+" bis Tag "+o.d+": "+Math.round(reach(A,num("target"),o.d))+" %":"")
+  +(o.bin?"\nDiese Schicht (Platz "+(o.rank+1)+"): "+fmt(A.last*Math.exp(o.bin.a))+" bis "+fmt(A.last*Math.exp(o.bin.b))+", an Tag "+o.d+" in "+Math.round(o.bin.p)+" % der Fälle":"")
+  +"\n\nRechenweg und Quellen"
+  +"\n1. Schwankungen (eigene Rechnung, Kurse: Twelve Data): "+Math.round(base)+" %"
+  +"\n2. Trend (eigene Rechnung, Kurse: Twelve Data): "+pp(withT-base)
+  +"\n3. Analysten (Finnhub): "+(an&&Q("anl").checked?pp(all-withT)+"\n"+an.text:"keine Daten oder ausgeschaltet")
+  +"\n4. Meldungen ("+([...new Set(news.map(n=>n.source))].join(", ")||"keine")+"): 0 Punkte, nur Anzeige";
 }
 (()=>{
  const c=Q("cloud"),f=new Map();let moved=0,gap=0;
  c.onpointerdown=e=>{f.set(e.pointerId,[e.clientX,e.clientY]);moved=f.size>1?99:0;gap=0};
- c.onpointermove=e=>{const p=f.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0];f.set(e.pointerId,[e.clientX,e.clientY]);
+ c.onpointermove=e=>{const p=f.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];f.set(e.pointerId,[e.clientX,e.clientY]);
   if(f.size===2){const[a,b]=[...f.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap)zoom=Math.max(.6,Math.min(2.5,zoom*d/gap));gap=d}
-  else{yaw2+=dx*.012;moved+=Math.abs(dx)}};
- c.onpointerup=e=>{f.delete(e.pointerId);if(moved<6)card(e)};
+  else{yaw2+=dx*.012;if(rot)pitch=Math.max(-10,Math.min(85,pitch+dy*.4));moved+=Math.abs(dx)+Math.abs(dy)}};
+ c.onpointerup=e=>{f.delete(e.pointerId);if(moved<8)card(e)};
  c.onpointercancel=e=>f.delete(e.pointerId);
- let wait;for(const id of["target","target2","loss","buy"])Q(id).oninput=()=>{clearTimeout(wait);wait=setTimeout(goal,700)};
+ const view=on=>{tower=on&&!!num("target")&&!!A;burst=performance.now();sel3=null;Q("card").hidden=true;Q("back3").hidden=!tower};
+ let wait;for(const id of["target","target2","loss","buy"])Q(id).oninput=()=>{clearTimeout(wait);wait=setTimeout(()=>{summary();if(id==="target")view(true)},700)};
+ Q("back3").onclick=()=>view(false);
+ Q("day").oninput=()=>{burst=performance.now();sel3=null};
+ Q("rot").onclick=()=>{rot=!rot;c.style.touchAction=rot?"none":"pan-y";Q("rot").setAttribute("aria-pressed",rot)};
  Q("hor").onchange=e=>{H=+e.target.value;Q("day").max=H;Q("day").value=H;simulate()};
  Q("win").onchange=e=>{WIN=+e.target.value;simulate()};
  Q("trend").onchange=Q("anl").onchange=()=>simulate();
